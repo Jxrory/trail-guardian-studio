@@ -30,3 +30,18 @@ Local Markdown under `.scratch/`. See `docs/agents/issue-tracker.md`.
 ### Domain docs
 
 Single-context. See `docs/agents/domain.md`.
+
+## 常用命令
+
+```bash
+corepack pnpm install
+corepack pnpm dev
+corepack pnpm typecheck
+corepack pnpm test
+corepack pnpm e2e
+corepack pnpm build
+```
+
+- 单测在 `tests/unit`，Playwright 验收在 `tests/e2e`，GPX/KML fixtures 在 `tests/fixtures`。
+- 新增地图/编辑行为时优先补 `track-core` 单测；影响地图交互时补 Playwright。
+- 提交前至少运行 `typecheck`、`test`、`build`；涉及地图交互时运行 `e2e`。

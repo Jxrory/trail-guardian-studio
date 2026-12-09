@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 选区与区间删除
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 点击连线可加点、完成、取消；少于 2 点丢弃并提示
 - [ ] 自由手绘按约 8px 屏幕间距采样，结束后 Douglas-Peucker 简化
@@ -15,3 +15,7 @@
 - [ ] 追加支持终点后接与起点前插，合并为同一轨迹
 - [ ] 一次绘制进入撤销栈一步
 - [ ] 单元测试覆盖简化与采样；Playwright 覆盖两种绘制与吸附
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

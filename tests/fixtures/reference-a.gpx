@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="unit-test" xmlns="http://www.topografix.com/GPX/1/1">
+  <wpt lat="30.2460000" lon="120.1280000"><ele>1320</ele><name>山脊水源</name><sym>Drinking Water</sym><type>water</type></wpt>
+  <wpt lat="30.2470000" lon="120.1260000"><ele>1450</ele><name>松林营地</name><sym>Campground</sym><type>camp</type></wpt>
+  <trk>
+    <name>上午</name>
+    <trkseg>
+      <trkpt lat="30.2450000" lon="120.1250000"><ele>1200</ele><time>2026-12-09T02:00:00Z</time></trkpt>
+      <trkpt lat="30.2455000" lon="120.1255000"><ele>1210</ele><time>2026-12-09T02:10:00Z</time></trkpt>
+      <trkpt lat="30.2460000" lon="120.1260000"><ele>1230</ele><time>2026-12-09T02:20:00Z</time></trkpt>
+      <trkpt lat="30.2465000" lon="120.1265000"><ele>1260</ele><time>2026-12-09T02:30:00Z</time></trkpt>
+      <trkpt lat="30.2470000" lon="120.1270000"><ele>1300</ele><time>2026-12-09T02:40:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+  <trk>
+    <name>下午</name>
+    <trkseg>
+      <trkpt lat="30.2470000" lon="120.1270000"><ele>1300</ele><time>2026-12-09T04:00:00Z</time></trkpt>
+      <trkpt lat="30.2475000" lon="120.1275000"><ele>1280</ele><time>2026-12-09T04:10:00Z</time></trkpt>
+      <trkpt lat="30.2480000" lon="120.1280000"><ele>1250</ele><time>2026-12-09T04:20:00Z</time></trkpt>
+      <trkpt lat="30.2485000" lon="120.1285000"><ele>1220</ele><time>2026-12-09T04:30:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

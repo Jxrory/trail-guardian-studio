@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 规划文档与持久化
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 支持 GPX `trk/trkseg/trkpt` 与 `wpt`，KML `LineString` 与 `Point`
 - [ ] 多 `trk`/`trkseg` 保留为多个轨迹段；多文件导入逐个生成图层
@@ -16,3 +16,7 @@
 - [ ] 只有 `wpt` 的文件生成无轨迹图层；`rte` 被忽略并提示
 - [ ] 轨迹、端点、标注点按图层颜色与类型色渲染，缩放到边界
 - [ ] 单元测试覆盖解析与导入映射；Playwright 覆盖导入流程
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

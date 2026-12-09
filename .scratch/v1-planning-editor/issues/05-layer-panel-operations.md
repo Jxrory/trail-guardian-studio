@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 GPX/KML 导入与轨迹渲染
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 图层行显示眼睛、锁、颜色、名称、点数/段数摘要与更多菜单
 - [ ] 显隐、锁定、不透明度对所有图层可用
@@ -16,3 +16,7 @@
 - [ ] 缩放到图层适配轨迹与标注点边界
 - [ ] 图层删除、复制、排序、重命名进入撤销栈
 - [ ] 单元测试覆盖图层命令与锁定规则；Playwright 覆盖面板操作
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

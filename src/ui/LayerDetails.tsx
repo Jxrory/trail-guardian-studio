@@ -1,0 +1,226 @@
+import { POI_META, POI_TYPES } from '../domain/constants';
+import type { Correction, LayerStats, Poi, Selection, TrackLayer } from '../domain/types';
+import { formatDateTime, formatDistance } from '../lib/format';
+
+interface LayerDetailsProps {
+  layer: TrackLayer | null;
+  stats: LayerStats | null;
+  selection: Selection | null;
+  canSplit: boolean;
+  onSplit: () => void;
+  onReverse: () => void;
+  onSimplify: () => void;
+  onJoin: () => void;
+  onClear: () => void;
+  onExport: () => void;
+  onZoom: () => void;
+  onCorrect: (correction: Correction) => void;
+  onEditPoi: (poi: Poi) => void;
+  onDeletePoi: (poi: Poi) => void;
+  onLocatePoi: (poi: Poi) => void;
+}
+
+export function LayerDetails(props: LayerDetailsProps) {
+  const { layer, stats } = props;
+  if (!layer) {
+    return (
+      <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3 text-xs leading-5 text-slate-500">
+        选择左侧的轨迹图层后，这里会显示统计、纠偏与轨迹操作。
+      </div>
+    );
+  }
+  const locked = layer.locked;
+  return (
+    <div className="space-y-3">
+      <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3">
+        <div className="flex items-center justify-between">
+          <h2 className="truncate text-sm font-semibold text-slate-100" title={layer.name}>
+            {layer.name}
+          </h2>
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] ${
+              locked ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'
+            }`}
+          >
+            {locked ? '已锁定' : '可编辑'}
+          </span>
+        </div>
+        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+          <Stat label="点数" value={stats ? String(stats.pointCount) : '—'} />
+          <Stat label="段数" value={stats ? String(stats.segmentCount) : '—'} />
+          <Stat label="距离" value={stats ? formatDistance(stats.distanceMeters) : '—'} />
+          <Stat label="爬升" value={stats ? `${Math.round(stats.elevationGainMeters)} m` : '—'} />
+          <Stat
+            label="时间"
+            value={
+              stats?.startTime
+                ? `${formatDateTime(stats.startTime)} – ${formatDateTime(stats.endTime ?? stats.startTime).slice(6)}`
+                : '无时间'
+            }
+          />
+          <Stat label="来源" value={layer.origin.kind === 'import' ? '导入' : layer.origin.kind === 'duplicate' ? '复制' : '新建'} />
+        </dl>
+        {layer.origin.fileName ? (
+          <p className="mt-1 truncate text-[10px] text-slate-500" title={layer.origin.fileName}>
+            {layer.origin.fileName}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3">
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-400">轨迹操作</h3>
+        <div className="grid grid-cols-2 gap-1.5 text-xs">
+          <Action disabled={locked || !props.canSplit} onClick={props.onSplit} title="需要一个连续的选区">
+            分割成新图层
+          </Action>
+          <Action disabled={locked} onClick={props.onReverse}>
+            反向
+          </Action>
+          <Action disabled={locked} onClick={props.onSimplify}>
+            简化…
+          </Action>
+          <Action disabled={locked} onClick={props.onJoin}>
+            连接轨迹段
+          </Action>
+          <Action disabled={locked} onClick={props.onClear} danger>
+            清空轨迹
+          </Action>
+          <Action onClick={props.onZoom}>缩放到图层</Action>
+          <Action onClick={props.onExport}>导出该图层</Action>
+        </div>
+        {props.selection ? (
+          <p className="mt-2 text-[11px] text-slate-500">
+            已选 {props.selection.vertices.length} 个点；Delete 删除，Ctrl/Cmd+C 复制选段。
+          </p>
+        ) : null}
+      </div>
+
+      <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3">
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-400">坐标纠偏</h3>
+        <p className="mb-2 text-[11px] leading-5 text-slate-500">
+          当前：{layer.origin.correction === 'none' ? '未纠偏（按 WGS84）' : layer.origin.correction === 'gcj02' ? 'GCJ-02 → WGS84' : 'BD-09 → WGS84'}
+        </p>
+        <div className="flex gap-1.5 text-[11px]">
+          <Action
+            disabled={layer.origin.correction !== 'none'}
+            onClick={() => {
+              if (window.confirm('将按 GCJ-02 → WGS84 纠偏整个图层，可撤销。继续吗？')) props.onCorrect('gcj02');
+            }}
+          >
+            GCJ-02 纠偏
+          </Action>
+          <Action
+            disabled={layer.origin.correction !== 'none'}
+            onClick={() => {
+              if (window.confirm('将按 BD-09 → WGS84 纠偏整个图层，可撤销。继续吗？')) props.onCorrect('bd09');
+            }}
+          >
+            BD-09 纠偏
+          </Action>
+          {layer.origin.correction !== 'none' ? (
+            <span className="self-center text-slate-500">如需重新纠偏，先撤销上一次操作。</span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="text-xs font-semibold uppercase tracking-widest text-slate-400">标注点</h3>
+          <span className="text-[11px] text-slate-500">{layer.pois.length}</span>
+        </div>
+        {layer.pois.length === 0 ? (
+          <p className="text-[11px] text-slate-500">该图层还没有标注点。选择“标注点”工具后点击地图新增。</p>
+        ) : (
+          <div className="max-h-64 space-y-2 overflow-y-auto scrollbar-thin">
+            {POI_TYPES.map((type) => {
+              const pois = layer.pois.filter((poi) => poi.type === type);
+              if (pois.length === 0) return null;
+              return (
+                <div key={type}>
+                  <p className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-widest text-slate-500">
+                    <span
+                      className="inline-block h-2 w-2 rounded-full"
+                      style={{ backgroundColor: POI_META[type].color }}
+                    />
+                    {POI_META[type].label}
+                  </p>
+                  {pois.map((poi) => (
+                    <div
+                      key={poi.id}
+                      className="flex items-center gap-1 rounded px-1 py-1 text-[11px] hover:bg-slate-800/60"
+                    >
+                      <button
+                        type="button"
+                        className="min-w-0 flex-1 truncate text-left text-slate-300"
+                        title={`${poi.name}${poi.desc ? ` · ${poi.desc}` : ''}`}
+                        onClick={() => props.onLocatePoi(poi)}
+                      >
+                        {poi.name}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-slate-400 hover:text-emerald-300"
+                        title="编辑标注点"
+                        onClick={() => props.onEditPoi(poi)}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        type="button"
+                        className="text-slate-400 hover:text-rose-300"
+                        title="删除标注点"
+                        disabled={locked}
+                        onClick={() => props.onDeletePoi(poi)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <>
+      <dt className="text-slate-500">{label}</dt>
+      <dd className="truncate text-right font-mono text-slate-200">{value}</dd>
+    </>
+  );
+}
+
+function Action({
+  children,
+  onClick,
+  disabled,
+  danger,
+  title,
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={`rounded-md border px-2 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
+        danger
+          ? 'border-rose-500/30 text-rose-300 hover:bg-rose-500/10'
+          : 'border-slate-700 text-slate-300 hover:bg-slate-800'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}

@@ -4,7 +4,7 @@
 
 **Blocked by:** 05 图层面板完整操作
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 工具栏标注点模式，点击地图弹出表单
 - [ ] 固定五类与颜色/图标语义正确
@@ -16,3 +16,7 @@
 - [ ] 分组列表点击定位并打开气泡
 - [ ] 标注点随图层 opacity 与 visible 表现
 - [ ] 单元测试覆盖 POI 命令与锁定；Playwright 覆盖 CRUD
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

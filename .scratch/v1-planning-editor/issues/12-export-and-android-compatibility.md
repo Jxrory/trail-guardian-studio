@@ -4,7 +4,7 @@
 
 **Blocked by:** 05 图层面板完整操作
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 单图层导出默认包含该图层全部标注点
 - [ ] 多图层合并导出按可调整顺序生成多个 `trk`
@@ -15,3 +15,7 @@
 - [ ] GPX 字段：7 位小数、整数海拔、ISO 时间、`sym`/`type` 映射、`creator="TrailGuardian"`
 - [ ] 锁定参考层可导出
 - [ ] 单元测试覆盖序列化与往返；Playwright 覆盖三种导出与下载内容
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

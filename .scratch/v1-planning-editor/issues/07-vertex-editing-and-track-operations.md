@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 选区与区间删除
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 拖动顶点实时预览，松手提交并可撤销
 - [ ] 双击线段插入顶点，`ele`/`time` 按相邻点插值
@@ -15,3 +15,7 @@
 - [ ] 同层轨迹段端点 ≤50m 可连接；>50m 提示并允许强制连接
 - [ ] 清空轨迹保留标注点，需确认
 - [ ] 单元测试覆盖插值、分割、简化、连接；Playwright 覆盖拖动/插入/简化
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

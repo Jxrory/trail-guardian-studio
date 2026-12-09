@@ -4,7 +4,7 @@
 
 **Blocked by:** 05 图层面板完整操作
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 顶点选择、Shift 连续区间、Ctrl/Cmd 增减、框选、套索可用
 - [ ] 选区在轨迹 Canvas 上高亮，切换图层/工具或 Esc 清空
@@ -14,3 +14,7 @@
 - [ ] 锁定图层拒绝编辑并提示解锁
 - [ ] 撤销/重做覆盖每次删除，深度 50
 - [ ] 单元测试覆盖区间删除不变量与锁定拒绝；Playwright 覆盖框选/套索/撤销
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

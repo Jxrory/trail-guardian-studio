@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 快捷键 V/D/F/P、Delete、Ctrl/Cmd+Z、Ctrl/Cmd+Shift+Z、Ctrl/Cmd+C/V、Esc 生效且输入框内不误触
 - [ ] 空状态、错误提示与可执行动作完整
@@ -12,3 +12,7 @@
 - [ ] 50,000 点导入与区间删除在阈值内完成，交互不冻结超过 1 秒
 - [ ] 类型检查、单测、构建、e2e 全部通过
 - [ ] 验收中发现的产品文档偏差回填到 `docs/product/PRODUCT_SPEC.md`
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

@@ -2,25 +2,65 @@
 
 桌面浏览器的轨迹规划与编辑工作台：叠加他人轨迹、截取片段、修正自己的记录、手绘新线路，导出与 TrailGuardian Android 兼容的 GPX。
 
-当前状态：**产品文档评审中，尚未开始编码。**
+当前状态：**v1 已实现**，单测、Playwright 验收与生产构建通过。
+
+## 功能
+
+- 规划文档列表：新建、打开、重命名、复制、删除；IndexedDB 自动保存与恢复
+- 轨迹图层栈：显隐、锁定、不透明度、拖拽排序、重命名、颜色、整体复制、删除、缩放到图层
+- 地图：Esri 卫星影像、地名注记、本地生成的等高线，三者独立开关；卫星关闭时深色底
+- 导入：GPX / KML、多文件、多 `trk`/`trkseg`、`wpt`、导入预览、身份、拆分、坐标纠偏
+- 编辑：顶点/区间/框选/套索、区间删除（直线连接）、拖动/插入/删除顶点、分割、反向、简化、连接轨迹段
+- 绘制：点击连线、自由手绘、DEM 海拔采样、端点吸附、向轨迹起点/终点追加
+- 截取与复制：跨图层选段复制、粘贴、自动新建图层、间隙提示
+- 标注点：新增、编辑、拖拽、删除、分组列表，固定五类
+- 高程剖面：距离-海拔图，悬停/定位、刷选删除、与地图选区双向联动
+- 导出：单图层、多图层合并（多 `trk`）、分文件 ZIP；标注点/海拔/时间选项；Android 兼容提示
+
+## 快速开始
+
+需要 Node.js 20.19+ 与 corepack：
+
+```bash
+corepack pnpm install
+corepack pnpm dev        # http://localhost:5173
+```
+
+首次运行 Playwright 需要浏览器：
+
+```bash
+corepack pnpm exec playwright install chromium
+```
+
+## 检查
+
+```bash
+corepack pnpm typecheck
+corepack pnpm test       # Vitest：domain / gpx / export / contour / 50k smoke
+corepack pnpm e2e        # Playwright：地图、导入、图层、编辑、复制粘贴、绘制、POI、剖面、导出
+corepack pnpm build
+```
+
+## 结构
+
+```
+src/
+├── domain/        # 纯 TypeScript 领域模型、轨迹编辑、导入映射、GPX 方言
+├── io/            # GPX/KML 解析与序列化、导出与 ZIP、下载
+├── map/           # Leaflet 地图、等高线、瓦片缓存、轨迹 Canvas、交互
+├── persistence/   # IndexedDB 文档 / 设置 / 瓦片
+├── store/         # Zustand 编辑器与会话状态、统一撤销栈
+└── ui/            # 文档列表、编辑器、图层面板、对话框、剖面
+```
 
 ## 文档
 
-- [产品规格](docs/product/PRODUCT_SPEC.md)：场景、数据模型、图层、编辑、导入导出、验收标准
-- [术语表](GLOSSARY.md)：规划文档、轨迹图层、选段、区间删除等
-- 架构决策：
-  - [0001 沿用 Leaflet 并移植旧版等高线](docs/adr/0001-leaflet-and-reused-contour-layer.md)
-  - [0002 自研 track-core 与统一撤销栈](docs/adr/0002-track-core-with-unified-undo.md)
-  - [0003 纯本地静态站与 GPX 交换](docs/adr/0003-local-first-static-gpx-interchange.md)
-  - [0004 Photoshop 式轨迹图层栈](docs/adr/0004-photoshop-style-track-layers.md)
+- [产品规格](docs/product/PRODUCT_SPEC.md)
+- [术语表](GLOSSARY.md)
+- 架构决策：[docs/adr](docs/adr/)
+- 实现规格与票据：[.scratch/v1-planning-editor](.scratch/v1-planning-editor)
 
 ## 参考项目
 
-- `../trail-guardian-web`：已废弃的记录型 Web/PWA 1.0.0，仅作参考。等高线生成、Esri 瓦片配置、瓦片缓存与 GPX 解析从该项目移植。
-- `../trail-guardian-android`：Android 端实现基线；GPX 方言、坐标基准与标注点类型以它为准。
-
-## 下一步
-
-1. 评审并确认产品文档。
-2. `/to-spec` 拆分为实现规格，`/to-tickets` 生成可执行票据。
-3. 按票实现，每个票据走 TDD 与代码评审。
+- `../trail-guardian-web`：已废弃的记录型 Web/PWA 1.0.0。等高线 Canvas、Esri 瓦片配置、瓦片缓存与 GPX 方言从该项目移植。
+- `../trail-guardian-android`：Android 端基线；GPX 方言、WGS84 基准与标注点类型以它为准。

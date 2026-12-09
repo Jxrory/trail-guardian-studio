@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 选区与区间删除
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 剖面按活动图层累计距离与海拔绘制
 - [ ] 悬停显示距离/海拔/时间；点击定位地图
@@ -14,3 +14,7 @@
 - [ ] 部分/全部无 `ele` 时显示明确状态
 - [ ] 图层切换与编辑后刷新
 - [ ] 单元测试覆盖剖面派生；Playwright 覆盖刷选删除与联动
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

@@ -1,0 +1,152 @@
+export interface TrackPoint {
+  lat: number;
+  lng: number;
+  ele: number | null;
+  time: number | null;
+}
+
+export type TrackSegment = TrackPoint[];
+
+export interface Track {
+  segments: TrackSegment[];
+}
+
+export type PoiType = 'camp' | 'water' | 'danger' | 'view' | 'marker';
+
+export interface Poi {
+  id: string;
+  type: PoiType;
+  name: string;
+  desc: string;
+  lat: number;
+  lng: number;
+  ele: number | null;
+  time: number | null;
+}
+
+export type Correction = 'none' | 'gcj02' | 'bd09';
+
+export interface LayerOrigin {
+  kind: 'import' | 'manual' | 'duplicate';
+  fileName?: string;
+  importedAt?: number;
+  correction: Correction;
+}
+
+export interface TrackLayer {
+  id: string;
+  name: string;
+  color: string;
+  visible: boolean;
+  locked: boolean;
+  opacity: number;
+  track: Track;
+  pois: Poi[];
+  origin: LayerOrigin;
+}
+
+export interface DocumentView {
+  lat: number;
+  lng: number;
+  zoom: number;
+}
+
+export interface PlanDocument {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  layers: TrackLayer[];
+  activeLayerId: string | null;
+  view: DocumentView;
+  panelCollapsed: boolean;
+}
+
+export interface VertexRef {
+  segment: number;
+  index: number;
+}
+
+export interface Selection {
+  layerId: string;
+  vertices: VertexRef[];
+}
+
+/** A cut position between two neighbouring points, or exactly on a point when fraction is 0. */
+export interface CutPoint {
+  segment: number;
+  index: number;
+  fraction: number;
+}
+
+export interface TrackClipboard {
+  segments: TrackSegment[];
+  sourceLayerId: string;
+  sourceLayerName: string;
+}
+
+export interface ImportedTrack {
+  name: string;
+  segments: TrackSegment[];
+}
+
+export interface PoiDraft {
+  type: PoiType;
+  name: string;
+  desc: string;
+  lat: number;
+  lng: number;
+  ele: number | null;
+  time: number | null;
+  sym?: string | null;
+}
+
+export interface ImportedFile {
+  fileName: string;
+  tracks: ImportedTrack[];
+  waypoints: PoiDraft[];
+  warnings: string[];
+  skippedPoints: number;
+}
+
+export interface ImportOptions {
+  identity: 'reference' | 'mine';
+  splitPerTrk: boolean;
+  correction: Correction;
+  includeWaypoints: boolean;
+}
+
+export interface ExportOptions {
+  includeWaypoints: boolean;
+  includeElevation: boolean;
+  includeTime: boolean;
+  fileName: string;
+}
+
+export interface ExportTrack {
+  name: string;
+  segments: TrackSegment[];
+  pois: Poi[];
+}
+
+export interface DependencyStatus {
+  satellite: 'loading' | 'ready' | 'error';
+  labels: 'loading' | 'ready' | 'error';
+  contours: 'idle' | 'loading' | 'ready' | 'error';
+}
+
+export interface LayerStats {
+  pointCount: number;
+  segmentCount: number;
+  distanceMeters: number;
+  elevationGainMeters: number;
+  startTime: number | null;
+  endTime: number | null;
+}
+
+export interface Bounds {
+  north: number;
+  south: number;
+  east: number;
+  west: number;
+}

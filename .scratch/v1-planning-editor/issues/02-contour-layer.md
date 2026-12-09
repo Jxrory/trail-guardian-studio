@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 工程骨架与卫星底图
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 移植旧版 Canvas 等高线生成器并保持视觉语义
 - [ ] 等高线默认开启，独立于卫星影像与注记
@@ -14,3 +14,7 @@
 - [ ] Terrarium 瓦片经 IndexedDB 缓存，失败显示可重试状态
 - [ ] 单元测试覆盖 Terrarium 解码、间隔选择与抽稀边界
 - [ ] Playwright 覆盖开关、不透明度与失败态
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

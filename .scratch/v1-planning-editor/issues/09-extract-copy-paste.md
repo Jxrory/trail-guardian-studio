@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 选区与区间删除
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 锁定图层可进入选段复制，但不能编辑内容
 - [ ] 两个切点吸附顶点；段内切点按距离比例插值
@@ -14,3 +14,7 @@
 - [ ] 间隙 >0 时直线连接并提示距离
 - [ ] 一次粘贴为一步撤销
 - [ ] 单元测试覆盖切点插值与粘贴位置；Playwright 覆盖跨图层复制粘贴
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。

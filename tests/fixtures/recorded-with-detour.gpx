@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="unit-test" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>我的记录</name>
+    <trkseg>
+      <trkpt lat="30.2450000" lon="120.1250000"><ele>1200</ele><time>2026-12-09T02:00:00Z</time></trkpt>
+      <trkpt lat="30.2452000" lon="120.1252000"><ele>1202</ele><time>2026-12-09T02:05:00Z</time></trkpt>
+      <trkpt lat="30.2454000" lon="120.1254000"><ele>1204</ele><time>2026-12-09T02:10:00Z</time></trkpt>
+      <trkpt lat="30.2456000" lon="120.1256000"><ele>1206</ele><time>2026-12-09T02:15:00Z</time></trkpt>
+      <trkpt lat="30.2458000" lon="120.1258000"><ele>1208</ele><time>2026-12-09T02:20:00Z</time></trkpt>
+      <trkpt lat="30.2460000" lon="120.1260000"><ele>1210</ele><time>2026-12-09T02:25:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

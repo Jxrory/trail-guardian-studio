@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 工程骨架与卫星底图
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 文档列表按最近修改排序，显示名称、图层数、总点数、修改时间
 - [ ] 新建/打开/重命名/复制/删除可用；删除需确认
@@ -13,3 +13,7 @@
 - [ ] 保存状态可见；配额/权限失败时阻断编辑并提示导出备份
 - [ ] 空文档显示下一步引导
 - [ ] 单元测试覆盖文档命令；Playwright 覆盖新建→刷新恢复→重命名→删除
+
+## Comments
+
+- 2026-12-09：已实现并通过 `typecheck`、`pnpm test`、`pnpm e2e` 与 `pnpm build`；行为见 `docs/product/PRODUCT_SPEC.md`。
