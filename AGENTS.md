@@ -1,0 +1,32 @@
+# AGENTS.md
+
+## 项目
+
+野径工坊 · TrailGuardian Studio：桌面浏览器的轨迹规划与编辑工作台。React + TypeScript + Vite + Leaflet，纯本地静态站，通过 GPX 与 Android 端交换数据。
+
+当前状态：产品文档已确认，按 `.scratch/v1-planning-editor/` 的 spec 与 tickets 实现。
+
+## 必读
+
+- `docs/product/PRODUCT_SPEC.md`：用户可见行为
+- `GLOSSARY.md`：领域术语
+- `docs/adr/`：架构决策
+- `docs/agents/issue-tracker.md`：本地票据约定
+
+## 约定
+
+- 领域模型与编辑操作放在 `track-core`，保持纯函数、无 DOM 与地图依赖。
+- 地图只负责渲染、命中测试与事件翻译；不在图层代码里写业务规则。
+- 所有改变文档内容的操作都通过统一命令栈，支持撤销/重做。
+- 不引入后端、账号、云同步、系统剪贴板或移动端保活方案。
+- 完成每个票据前运行类型检查、单测与构建；涉及地图交互的票据补 Playwright 验收。
+
+## Agent skills
+
+### Issue tracker
+
+Local Markdown under `.scratch/`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context. See `docs/agents/domain.md`.
