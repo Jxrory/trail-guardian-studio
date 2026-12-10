@@ -33,13 +33,16 @@ Single-context. See `docs/agents/domain.md`.
 
 ## 常用命令
 
+Node 版本由 fnm 管理，仓库内 `.node-version` 为 `26.15.0`。
+
 ```bash
-corepack pnpm install
-corepack pnpm dev
-corepack pnpm typecheck
-corepack pnpm test
-corepack pnpm e2e
-corepack pnpm build
+fnm use
+pnpm install
+pnpm dev
+pnpm typecheck
+pnpm test
+pnpm e2e
+pnpm build
 ```
 
 - 单测在 `tests/unit`，Playwright 验收在 `tests/e2e`，GPX/KML fixtures 在 `tests/fixtures`。

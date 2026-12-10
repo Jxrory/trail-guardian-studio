@@ -19,26 +19,28 @@
 
 ## 快速开始
 
-需要 Node.js 20.19+ 与 corepack：
+需要 fnm 与 Node.js 26 LTS（仓库内 `.node-version` 固定为 `26.15.0`）：
 
 ```bash
-corepack pnpm install
-corepack pnpm dev        # http://localhost:5173
+fnm install --lts
+fnm use
+pnpm install
+pnpm dev        # http://localhost:5173
 ```
 
 首次运行 Playwright 需要浏览器：
 
 ```bash
-corepack pnpm exec playwright install chromium
+pnpm exec playwright install chromium
 ```
 
 ## 检查
 
 ```bash
-corepack pnpm typecheck
-corepack pnpm test       # Vitest：domain / gpx / export / contour / 50k smoke
-corepack pnpm e2e        # Playwright：地图、导入、图层、编辑、复制粘贴、绘制、POI、剖面、导出
-corepack pnpm build
+pnpm typecheck
+pnpm test       # Vitest：domain / gpx / export / contour / 50k smoke
+pnpm e2e        # Playwright：地图、导入、图层、编辑、复制粘贴、绘制、POI、剖面、导出
+pnpm build
 ```
 
 ## 结构
