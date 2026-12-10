@@ -131,24 +131,28 @@ export function LayerPanel(props: LayerPanelProps) {
                         {layer.name}
                       </p>
                     )}
-                    <p className="text-[10px] text-slate-500">
-                      {pointCount(layer)} 点 · {layer.track.segments.length} 段
-                      {layer.locked ? ' · 已锁定' : ''}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
-                    <IconButton label="缩放到图层" onClick={() => props.onZoom(layer.id)}>
-                      ⤢
-                    </IconButton>
-                    <IconButton label="复制图层" onClick={() => props.onDuplicate(layer.id)}>
-                      ⧉
-                    </IconButton>
-                    <IconButton label="导出图层" onClick={() => props.onExport(layer.id)}>
-                      ⤓
-                    </IconButton>
-                    <IconButton label="删除图层" danger onClick={() => props.onDelete(layer.id)}>
-                      🗑
-                    </IconButton>
+                    <div className="mt-0.5 flex min-w-0 items-center justify-between gap-1">
+                      <p className="min-w-0 truncate whitespace-nowrap text-[10px] text-slate-500">
+                        {pointCount(layer)} 点 · {layer.track.segments.length} 段
+                        {layer.locked ? ' · 已锁定' : ''}
+                      </p>
+                      {editingId === layer.id ? null : (
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <IconButton label="缩放到图层" onClick={() => props.onZoom(layer.id)}>
+                            ⤢
+                          </IconButton>
+                          <IconButton label="复制图层" onClick={() => props.onDuplicate(layer.id)}>
+                            ⧉
+                          </IconButton>
+                          <IconButton label="导出图层" onClick={() => props.onExport(layer.id)}>
+                            ⤓
+                          </IconButton>
+                          <IconButton label="删除图层" danger onClick={() => props.onDelete(layer.id)}>
+                            🗑
+                          </IconButton>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="mt-1 flex min-w-0 items-center gap-2 pl-14" onClick={(event) => event.stopPropagation()}>
@@ -209,7 +213,7 @@ function IconButton({
         event.stopPropagation();
         onClick();
       }}
-      className={`grid h-6 w-6 place-items-center rounded text-[11px] ${
+      className={`grid h-5 w-5 place-items-center rounded text-[10px] ${
         danger ? 'text-rose-300 hover:bg-rose-500/20' : 'text-slate-400 hover:bg-slate-700/60'
       }`}
     >

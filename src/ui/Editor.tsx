@@ -500,7 +500,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
       ) : null}
 
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-900/50">
+        <aside className="flex w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-900/50">
           <div className="border-b border-slate-800 p-2">
             <SettingsPanel
               satelliteEnabled={settings.satelliteEnabled}

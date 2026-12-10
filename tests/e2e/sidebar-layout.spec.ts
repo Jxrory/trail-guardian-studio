@@ -43,4 +43,12 @@ test('left sidebar sliders and percentages stay inside their cards', async ({ pa
     };
   });
   expect(layerListFits.scrollWidth).toBeLessThanOrEqual(layerListFits.clientWidth + 1);
+
+  // Layer action icons live on the metadata line, so the name keeps the full
+  // width of the sidebar instead of being squeezed by four invisible buttons.
+  const nameWidth = await page
+    .locator('[data-testid^="layer-row-"] p.font-medium')
+    .first()
+    .evaluate((element) => element.clientWidth);
+  expect(nameWidth).toBeGreaterThanOrEqual(160);
 });
