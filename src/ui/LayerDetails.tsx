@@ -1,6 +1,6 @@
 import { POI_META, POI_TYPES } from '../domain/constants';
 import type { Correction, LayerStats, Poi, Selection, TrackLayer } from '../domain/types';
-import type { PathCheckResult } from '../domain/track';
+import { pathColorAt, type PathCheckResult } from '../domain/track';
 import { formatDateTime, formatDistance } from '../lib/format';
 
 interface LayerDetailsProps {
@@ -14,6 +14,7 @@ interface LayerDetailsProps {
   onSimplify: () => void;
   onJoin: () => void;
   onCheckPaths: () => void;
+  onPathColor: (index: number, color: string) => void;
   pathCheck: PathCheckResult | null;
   onClear: () => void;
   onExport: () => void;
@@ -70,6 +71,30 @@ export function LayerDetails(props: LayerDetailsProps) {
           </p>
         ) : null}
       </div>
+
+      {layer.track.segments.length > 0 ? (
+        <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3" data-testid="path-colors">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-400">路径颜色</h3>
+          <div className="max-h-40 space-y-1 overflow-y-auto pr-1 scrollbar-thin">
+            {layer.track.segments.map((segment, index) => (
+              <div key={index} className="flex items-center gap-2 rounded px-1 py-1 text-[11px] text-slate-300">
+                <input
+                  type="color"
+                  data-testid={`path-color-${index}`}
+                  aria-label={`路径 ${index + 1} 颜色`}
+                  value={pathColorAt(layer.track, index, layer.color)}
+                  disabled={locked}
+                  onChange={(event) => props.onPathColor(index, event.target.value)}
+                  className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+                />
+                <span className="min-w-0 flex-1 truncate">路径 {index + 1}</span>
+                <span className="shrink-0 text-slate-500">{segment.length} 点</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-1 text-[10px] text-slate-500">路径颜色仅用于网页编辑，不写入 GPX。</p>
+        </div>
+      ) : null}
 
       <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3">
         <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-400">轨迹操作</h3>

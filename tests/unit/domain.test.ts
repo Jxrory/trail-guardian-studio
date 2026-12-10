@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appendNewSegment,
   applyDrawnPath,
+  assignPathColors,
   checkPaths,
   continueFromAnchor,
   deleteSelection,
@@ -9,7 +10,10 @@ import {
   insertPointAtFraction,
   isClosedSegment,
   layerStats,
+  mergeCoincidentPaths,
   mergePastedPath,
+  nextPathColor,
+  setPathColor,
   splitTrack,
   buildProfile,
   trackOpenEnds,
@@ -259,6 +263,39 @@ describe('draw anchors', () => {
     expect(result.segments).toHaveLength(2);
     expect(result.segments[0].map((item) => item.lat)).toEqual([1, 2]);
     expect(result.segments[1].map((item) => item.lat)).toEqual([5, 6]);
+  });
+});
+
+describe('path colors', () => {
+  const point = (lat: number) => ({ lat, lng: 120, ele: null, time: null });
+
+  it('fills distinct colors anchored on the layer color', () => {
+    const track: Track = { segments: [[point(1)], [point(2)], [point(3)]] };
+    const assigned = assignPathColors(track, '#F97316');
+    expect(assigned.pathColors).toHaveLength(3);
+    expect(assigned.pathColors?.[0]).toBe('#F97316');
+    expect(new Set(assigned.pathColors).size).toBe(3);
+    expect(nextPathColor(assigned, '#F97316')).not.toBe(assigned.pathColors?.[1]);
+  });
+
+  it('keeps the base path color when two paths merge', () => {
+    const result = mergeCoincidentPaths({
+      segments: [[point(1), point(2)], [point(2), point(3)]],
+      pathColors: ['#F97316', '#A855F7'],
+    });
+    expect(result.merges).toBe(1);
+    expect(result.track.segments).toHaveLength(1);
+    expect(result.track.pathColors).toEqual(['#F97316']);
+  });
+
+  it('updates one path color without changing the others', () => {
+    const assigned = assignPathColors(
+      { segments: [[point(1)], [point(2)]] },
+      '#F97316',
+    );
+    const updated = setPathColor(assigned, 1, '#000000', '#F97316');
+    expect(updated.pathColors?.[0]).toBe(assigned.pathColors?.[0]);
+    expect(updated.pathColors?.[1]).toBe('#000000');
   });
 });
 

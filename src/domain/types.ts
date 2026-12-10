@@ -9,6 +9,8 @@ export type TrackSegment = TrackPoint[];
 
 export interface Track {
   segments: TrackSegment[];
+  /** Colors parallel to segments; missing entries fall back to the layer color palette. */
+  pathColors?: string[];
 }
 
 export type PoiType = 'camp' | 'water' | 'danger' | 'view' | 'marker';

@@ -1,15 +1,17 @@
 import type { PlanDocument } from '../domain/types';
+import { normalizeDocument } from '../domain/document';
 import { getDb } from './db';
 
 export async function listDocuments(): Promise<PlanDocument[]> {
   const db = await getDb();
-  const docs = await db.getAll('documents');
+  const docs = (await db.getAll('documents')).map(normalizeDocument);
   return docs.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function loadDocument(id: string): Promise<PlanDocument | undefined> {
   const db = await getDb();
-  return db.get('documents', id);
+  const doc = await db.get('documents', id);
+  return doc ? normalizeDocument(doc) : undefined;
 }
 
 export async function saveDocument(doc: PlanDocument): Promise<void> {

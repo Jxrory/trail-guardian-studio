@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import { DARK_MAP_BACKGROUND, POI_META } from '../domain/constants';
 import type { PlanDocument, Poi, Selection, TrackPoint, VertexRef } from '../domain/types';
+import { pathColorAt } from '../domain/track';
 
 export interface BoxPreview {
   start: L.LatLng;
@@ -111,10 +112,11 @@ export class TrackCanvasLayer extends L.Layer {
     const layers = [...state.doc.layers].reverse().filter((layer) => layer.visible);
     for (const layer of layers) {
       context.globalAlpha = layer.opacity;
-      for (const segment of layer.track.segments) {
-        this.drawSegment(context, map, segment, layer.color, 3);
-        this.drawEndpoints(context, map, segment, layer.color);
-      }
+      layer.track.segments.forEach((segment, segmentIndex) => {
+        const color = pathColorAt(layer.track, segmentIndex, layer.color);
+        this.drawSegment(context, map, segment, color, 3);
+        this.drawEndpoints(context, map, segment, color);
+      });
       for (const poi of layer.pois) this.drawPoi(context, map, poi);
       context.globalAlpha = 1;
     }
@@ -141,7 +143,8 @@ export class TrackCanvasLayer extends L.Layer {
             (vertex) => vertex.segment === segmentIndex && vertex.index === index,
           );
           if (isSelected) continue;
-          this.drawVertex(context, map, segment[index], active.color, 2.2, 1);
+          const color = pathColorAt(active.track, segmentIndex, active.color);
+          this.drawVertex(context, map, segment[index], color, 2.2, 1);
         }
       });
     }

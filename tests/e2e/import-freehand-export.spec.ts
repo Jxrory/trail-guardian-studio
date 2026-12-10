@@ -121,6 +121,30 @@ test('continues from an open end, starts a disconnected segment, and resolves an
   await expect(row).toContainText('13 点 · 3 条路径');
 });
 
+test('assigns distinct colors to paths and persists manual color edits', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '+ 新建文档' }).click();
+  await page.setInputFiles('#editor-import-input', 'tests/fixtures/reference-a.gpx');
+  await page.locator('input[name="import-identity"][value="mine"]').check({ force: true });
+  await page.getByTestId('import-confirm').click();
+
+  await expect(page.getByTestId('path-colors')).toBeVisible();
+  const colors = page.locator('[data-testid^="path-color-"]');
+  await expect(colors).toHaveCount(2);
+  const initial = await colors.evaluateAll((inputs) =>
+    inputs.map((input) => (input as HTMLInputElement).value),
+  );
+  expect(initial[0]).not.toBe(initial[1]);
+
+  await page.getByTestId('path-color-1').fill('#0000ff');
+  await expect(page.getByTestId('path-color-1')).toHaveValue('#0000ff');
+  await page.waitForTimeout(800);
+
+  await page.reload();
+  await expect(page.getByTestId('path-colors')).toBeVisible();
+  await expect(page.getByTestId('path-color-1')).toHaveValue('#0000ff');
+});
+
 test('checks paths and merges endpoint-touching paths', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '+ 新建文档' }).click();

@@ -148,6 +148,7 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
           <Option checked={includeElevation} onChange={setIncludeElevation} label="包含海拔（ele）" />
           <Option checked={includeTime} onChange={setIncludeTime} label="包含时间（time）" />
         </div>
+        <p className="mb-3 text-[11px] text-slate-500">路径颜色仅用于网页编辑器，不会写入 GPX；Android 端不会显示这些颜色。</p>
 
         <label className="mb-4 block text-xs text-slate-400">
           文件名（不含扩展名）

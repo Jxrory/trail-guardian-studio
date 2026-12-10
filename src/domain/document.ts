@@ -1,7 +1,7 @@
 import { newId } from '../lib/id';
 import { DEFAULT_VIEW, LAYER_COLORS } from './constants';
 import { correctPoint, correctSegments, boundsOfSegments, boundsOfPoints, padBounds } from './geo';
-import { cloneTrack, allPoints, emptyTrack } from './track';
+import { assignPathColors, cloneTrack, allPoints, emptyTrack } from './track';
 import type {
   Correction,
   ExportOptions,
@@ -63,14 +63,15 @@ export function createLayer(input: {
   originKind?: 'import' | 'manual' | 'duplicate';
   fileName?: string;
 }): TrackLayer {
+  const color = input.color ?? LAYER_COLORS[0];
   return {
     id: newId('layer'),
     name: input.name.trim() || '未命名图层',
-    color: input.color ?? LAYER_COLORS[0],
+    color,
     visible: true,
     locked: input.locked ?? false,
     opacity: 1,
-    track: input.track ?? emptyTrack(),
+    track: assignPathColors(input.track ?? emptyTrack(), color),
     pois: input.pois ?? [],
     origin: {
       kind: input.originKind ?? 'manual',
@@ -79,6 +80,24 @@ export function createLayer(input: {
       correction: input.correction ?? 'none',
     },
   };
+}
+
+/** Backfill path colors for documents saved before per-path colors existed. */
+export function normalizeDocument(doc: PlanDocument): PlanDocument {
+  let changed = false;
+  const layers = doc.layers.map((layer) => {
+    const track = assignPathColors(layer.track, layer.color);
+    if (track === layer.track) return layer;
+    if (
+      track.pathColors?.length === layer.track.pathColors?.length &&
+      track.pathColors?.every((color, index) => color === layer.track.pathColors?.[index])
+    ) {
+      return layer;
+    }
+    changed = true;
+    return { ...layer, track };
+  });
+  return changed ? { ...doc, layers } : doc;
 }
 
 export function addLayer(doc: PlanDocument, layer: TrackLayer, active = true): PlanDocument {
@@ -224,7 +243,7 @@ export function applyCorrectionToLayer(doc: PlanDocument, layerId: string, corre
   assertEditable(doc, layerId);
   return updateLayer(doc, layerId, (current) => ({
     ...current,
-    track: { segments: correctSegments(current.track.segments, correction) },
+    track: { ...current.track, segments: correctSegments(current.track.segments, correction) },
     origin: { ...current.origin, correction },
   }));
 }

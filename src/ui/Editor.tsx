@@ -39,6 +39,8 @@ import {
   checkPaths,
   mergeCoincidentPaths,
   mergePastedPath,
+  nextPathColor,
+  setPathColor,
   type PathCheckResult,
   contiguousSelection,
   deleteSelection,
@@ -209,7 +211,13 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     guard(() => {
       commit((current) =>
         updateLayerTrack(current, targetLayerId, (track) => {
-          const result = applyDrawnPath(track, points, anchor, endAnchor);
+          const result = applyDrawnPath(
+            track,
+            points,
+            anchor,
+            endAnchor,
+            nextPathColor(track, targetLayer.color),
+          );
           merges = result.merges;
           closed = result.closed;
           return result.track;
@@ -301,7 +309,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
         updateLayerTrack(current, targetLayer.id, (track) => {
           let next = track;
           for (const segment of clipboard.segments) {
-            const result = mergePastedPath(next, segment);
+            const result = mergePastedPath(next, segment, nextPathColor(next, targetLayer.color));
             next = result.track;
             merges += result.merges;
           }
@@ -326,7 +334,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     }
     const layer = createLayer({
       name: `${active.name} 2`,
-      track: second,
+      track: { segments: second.segments },
       color: nextColor(doc.layers),
     });
     guard(() => {
@@ -696,6 +704,10 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
             onSimplify={() => setSimplifyOpen(true)}
             onCheckPaths={checkActivePaths}
             pathCheck={pathCheck}
+            onPathColor={(index, color) => {
+              if (!active) return;
+              guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => setPathColor(track, index, color, active.color))));
+            }}
             onJoin={() => {
               if (!active) return;
               const merged = mergeCoincidentPaths(active.track);
