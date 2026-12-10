@@ -1,6 +1,6 @@
 import { newId } from '../lib/id';
-import { DEFAULT_VIEW, LAYER_COLORS, MAX_DOCUMENT_POINTS } from './constants';
-import { correctSegments, boundsOfSegments, boundsOfPoints, padBounds } from './geo';
+import { DEFAULT_VIEW, LAYER_COLORS } from './constants';
+import { correctPoint, correctSegments, boundsOfSegments, boundsOfPoints, padBounds } from './geo';
 import { cloneTrack, allPoints, emptyTrack, joinSegments } from './track';
 import type {
   Correction,
@@ -8,7 +8,6 @@ import type {
   ExportTrack,
   ImportedFile,
   ImportOptions,
-  LayerStats,
   PlanDocument,
   Poi,
   PoiDraft,
@@ -222,13 +221,37 @@ export function movePoi(doc: PlanDocument, layerId: string, poiId: string, lat: 
 }
 
 export function applyCorrectionToLayer(doc: PlanDocument, layerId: string, correction: Correction): PlanDocument {
-  const layer = getLayer(doc, layerId);
-  if (!layer) return doc;
+  assertEditable(doc, layerId);
   return updateLayer(doc, layerId, (current) => ({
     ...current,
     track: { segments: correctSegments(current.track.segments, correction) },
     origin: { ...current.origin, correction },
   }));
+}
+
+export function duplicateDocument(doc: PlanDocument): PlanDocument {
+  const layerIdMap = new Map<string, string>();
+  const layers = doc.layers.map((layer) => {
+    const layerId = newId('layer');
+    layerIdMap.set(layer.id, layerId);
+    return {
+      ...layer,
+      id: layerId,
+      track: cloneTrack(layer.track),
+      pois: layer.pois.map((poi) => ({ ...poi, id: newId('poi') })),
+    };
+  });
+  return {
+    ...doc,
+    id: newId('doc'),
+    name: `${doc.name} 副本`,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    layers,
+    activeLayerId: doc.activeLayerId
+      ? layerIdMap.get(doc.activeLayerId) ?? layers[0]?.id ?? null
+      : layers[0]?.id ?? null,
+  };
 }
 
 export function layerBounds(layer: TrackLayer) {
@@ -238,7 +261,7 @@ export function layerBounds(layer: TrackLayer) {
   return merged ? padBounds(merged) : null;
 }
 
-function combineBounds(a: ReturnType<typeof boundsOfSegments>, b: ReturnType<typeof boundsOfPoints>) {
+export function combineBounds(a: ReturnType<typeof boundsOfSegments>, b: ReturnType<typeof boundsOfPoints>) {
   if (!a) return b;
   if (!b) return a;
   return {
@@ -258,17 +281,6 @@ export function documentBounds(doc: PlanDocument) {
 
 export function totalPoints(doc: PlanDocument): number {
   return doc.layers.reduce((total, layer) => total + allPoints(layer.track).length, 0);
-}
-
-export function layerStatsView(layer: TrackLayer): LayerStats {
-  return {
-    pointCount: allPoints(layer.track).length,
-    segmentCount: layer.track.segments.length,
-    distanceMeters: 0,
-    elevationGainMeters: 0,
-    startTime: null,
-    endTime: null,
-  };
 }
 
 export function layersFromImportedFile(
@@ -297,16 +309,22 @@ export function layersFromImportedFile(
 
   const poisFromFile = (): Poi[] => {
     if (!options.includeWaypoints) return [];
-    return file.waypoints.map((draft) => ({
-      id: newId('poi'),
-      type: draft.type,
-      name: draft.name.trim() || '未命名点',
-      desc: draft.desc.trim(),
-      lat: draft.lat,
-      lng: draft.lng,
-      ele: draft.ele ?? null,
-      time: draft.time ?? null,
-    }));
+    return file.waypoints.map((draft) => {
+      const corrected = correctPoint(
+        { lat: draft.lat, lng: draft.lng, ele: draft.ele ?? null, time: draft.time ?? null },
+        options.correction,
+      );
+      return {
+        id: newId('poi'),
+        type: draft.type,
+        name: draft.name.trim() || '未命名点',
+        desc: draft.desc.trim(),
+        lat: corrected.lat,
+        lng: corrected.lng,
+        ele: draft.ele ?? null,
+        time: draft.time ?? null,
+      };
+    });
   };
 
   if (file.tracks.length === 0) {
@@ -351,7 +369,11 @@ export function buildExportTracks(
     const points = segments.reduce((total, segment) => total + segment.length, 0);
     pointCount += points;
     if (segments.length === 0) {
-      warnings.push(`图层「${layer.name}」没有可导出的轨迹`);
+      if (options.includeWaypoints && layer.pois.length > 0) {
+        tracks.push({ name: layer.name, segments: [], pois: layer.pois });
+      } else {
+        warnings.push(`图层「${layer.name}」没有可导出的轨迹`);
+      }
       continue;
     }
     tracks.push({
@@ -363,11 +385,6 @@ export function buildExportTracks(
   return { tracks, warnings, pointCount };
 }
 
-export function checkDocumentSize(doc: PlanDocument): string | null {
-  const total = totalPoints(doc);
-  return total > MAX_DOCUMENT_POINTS ? `文档轨迹点总数超过 ${MAX_DOCUMENT_POINTS}，请先简化` : null;
-}
-
 export function sanitizeFileName(name: string): string {
   const cleaned = name.replace(/[\\/:*?"<>|]/g, '_').trim();
   return cleaned || 'trail';
@@ -377,29 +394,16 @@ export function stripExtension(fileName: string): string {
   return fileName.replace(/\.[^./\\]+$/, '').trim();
 }
 
-export function joinLayerSegments(doc: PlanDocument, layerId: string, maxGapMeters = 50): { doc: PlanDocument; gaps: number[] } {
+export function joinLayerSegments(
+  doc: PlanDocument,
+  layerId: string,
+  maxGapMeters = 50,
+): { doc: PlanDocument; connected: number; blocked: number[] } {
   const layer = assertEditable(doc, layerId);
   const joined = joinSegments(layer.track, maxGapMeters);
   return {
     doc: updateLayer(doc, layerId, (current) => ({ ...current, track: joined.track })),
-    gaps: joined.gaps.map((gap) => gap.distanceMeters),
+    connected: joined.gaps.filter((gap) => gap.fromSegment === gap.toSegment).length,
+    blocked: joined.gaps.filter((gap) => gap.fromSegment !== gap.toSegment).map((gap) => gap.distanceMeters),
   };
-}
-
-export function timeRangeLabel(times: (number | null)[]): string {
-  const valid = times.filter((time): time is number => time !== null).sort((a, b) => a - b);
-  if (valid.length === 0) return '无时间';
-  const start = new Date(valid[0]);
-  const end = new Date(valid[valid.length - 1]);
-  return `${start.toISOString().slice(0, 16).replace('T', ' ')} ~ ${end.toISOString().slice(11, 16)}`;
-}
-
-export function rankPoiTypes(layer: TrackLayer): Map<Poi['type'], Poi[]> {
-  const groups = new Map<Poi['type'], Poi[]>();
-  for (const poi of layer.pois) {
-    const list = groups.get(poi.type) ?? [];
-    list.push(poi);
-    groups.set(poi.type, list);
-  }
-  return groups;
 }

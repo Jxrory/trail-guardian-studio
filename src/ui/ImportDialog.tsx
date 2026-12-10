@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { formatCoordinate, formatDateTime } from '../lib/format';
+import { combineBounds } from '../domain/document';
 import { boundsOfPoints, boundsOfSegments } from '../domain/geo';
 import type { Bounds, ImportOptions, ImportedFile } from '../domain/types';
 import { parseTrackFile } from '../io/gpx';
@@ -55,17 +56,6 @@ const CORRECTION_OPTIONS: Array<{
   { value: 'gcj02', label: 'GCJ-02', detail: '转为 WGS84' },
   { value: 'bd09', label: 'BD-09', detail: '转为 WGS84' },
 ];
-
-function combineBounds(a: Bounds | null, b: Bounds | null): Bounds | null {
-  if (!a) return b;
-  if (!b) return a;
-  return {
-    north: Math.max(a.north, b.north),
-    south: Math.min(a.south, b.south),
-    east: Math.max(a.east, b.east),
-    west: Math.min(a.west, b.west),
-  };
-}
 
 function analyzeFile(file: ImportedFile): PreviewStats {
   const segments = file.tracks.flatMap((track) => track.segments);
@@ -410,6 +400,11 @@ export function ImportDialog({
                             {splitHint ? (
                               <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 text-[10px] text-sky-200">
                                 标注点将归入第一个拆分图层
+                              </span>
+                            ) : null}
+                            {stats.pointCount > 50_000 ? (
+                              <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] text-amber-200">
+                                点数较多，导入后建议简化
                               </span>
                             ) : null}
                           </div>

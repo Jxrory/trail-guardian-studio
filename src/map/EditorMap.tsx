@@ -7,7 +7,7 @@ import type {
   TrackPoint,
   VertexRef,
 } from '../domain/types';
-import { moveVertex, pointAtFraction, simplifyTrack } from '../domain/track';
+import { moveVertex, pointAtFraction } from '../domain/track';
 import { simplifySegment } from '../domain/geo';
 import { MapView } from './MapView';
 import { TrackCanvasLayer, type HitResult } from './TrackCanvasLayer';
@@ -592,33 +592,4 @@ function toggleVertex(existing: VertexRef[], vertex: VertexRef): VertexRef[] {
   const has = existing.some((item) => `${item.segment}:${item.index}` === key);
   if (has) return existing.filter((item) => `${item.segment}:${item.index}` !== key);
   return mergeVertices(existing, [vertex]);
-}
-
-export function selectedRange(track: { segments: TrackPoint[][] }, selection: Selection | null) {
-  if (!selection || selection.vertices.length === 0) return null;
-  const sorted = [...selection.vertices].sort((a, b) =>
-    a.segment === b.segment ? a.index - b.index : a.segment - b.segment,
-  );
-  if (sorted.some((vertex) => vertex.segment !== sorted[0].segment)) return null;
-  if (sorted[sorted.length - 1].index - sorted[0].index + 1 !== sorted.length) return null;
-  const segment = track.segments[sorted[0].segment];
-  if (!segment) return null;
-  return {
-    segment: sorted[0].segment,
-    start: sorted[0].index,
-    end: sorted[sorted.length - 1].index,
-  };
-}
-
-export function applyVertexSnapPreview(doc: PlanDocument): PlanDocument {
-  return doc;
-}
-
-export function simplifyLayerTrack(doc: PlanDocument, layerId: string, tolerance: number): PlanDocument {
-  return {
-    ...doc,
-    layers: doc.layers.map((layer) =>
-      layer.id === layerId ? { ...layer, track: simplifyTrack(layer.track, tolerance) } : layer,
-    ),
-  };
 }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PlanDocument } from '../domain/types';
-import { createDocument, totalPoints } from '../domain/document';
-import { newId } from '../lib/id';
+import { createDocument, duplicateDocument } from '../domain/document';
 import { deleteDocument, getLastDocumentId, listDocuments, loadDocument, saveDocument, setLastDocumentId } from '../persistence/documents';
 import { useEditorStore } from '../store/editorStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -157,35 +156,11 @@ export function App() {
         void saveDocument(updated).then(refresh);
       }}
       onDuplicate={(target) => {
-        const layerIdMap = new Map<string, string>();
-        const layers = target.layers.map((layer) => {
-          const layerId = newId('layer');
-          layerIdMap.set(layer.id, layerId);
-          return {
-            ...layer,
-            id: layerId,
-            pois: layer.pois.map((poi) => ({ ...poi, id: newId('poi') })),
-            track: { segments: layer.track.segments.map((segment) => segment.map((point) => ({ ...point }))) },
-          };
-        });
-        const copy: PlanDocument = {
-          ...target,
-          id: newId('doc'),
-          name: `${target.name} 副本`,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          layers,
-          activeLayerId: target.activeLayerId ? layerIdMap.get(target.activeLayerId) ?? layers[0]?.id ?? null : layers[0]?.id ?? null,
-        };
-        void saveDocument(copy).then(refresh);
+        void saveDocument(duplicateDocument(target)).then(refresh);
       }}
       onDelete={(target) => {
         void deleteDocument(target.id).then(refresh);
       }}
     />
   );
-}
-
-export function documentPointCount(doc: PlanDocument): number {
-  return totalPoints(doc);
 }

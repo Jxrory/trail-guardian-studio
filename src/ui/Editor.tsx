@@ -25,21 +25,25 @@ import {
 } from '../domain/document';
 import {
   allPoints,
+  appendPoints,
   appendSegments,
   buildProfile,
+  contiguousSelection,
   deleteSelection,
   emptyTrack,
   extractSegmentRange,
+  insertPointAtFraction,
   layerStats,
+  moveVertex,
   reverseTrack,
   selectionFromRange,
   splitTrack,
   simplifyTrack,
 } from '../domain/track';
-import { distanceMeters } from '../domain/geo';
+import { distanceMeters, trackDistanceMeters } from '../domain/geo';
 import { parseTrackFile } from '../io/gpx';
 import { sampleElevation } from '../map/terrainSampler';
-import { EditorMap, selectedRange, type EditorTool, type DrawTarget } from '../map/EditorMap';
+import { EditorMap, type EditorTool, type DrawTarget } from '../map/EditorMap';
 import { useEditorStore } from '../store/editorStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { ImportDialog } from './ImportDialog';
@@ -92,17 +96,34 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
   const [map, setMap] = useState<L.Map | null>(null);
   const [status, setStatus] = useState<DependencyStatus>({ satellite: 'loading', labels: 'loading', contours: 'loading' });
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [narrow, setNarrow] = useState(false);
+  const [nameDraft, setNameDraft] = useState(doc?.name ?? '');
 
   if (!doc) return null;
   const active = doc.layers.find((layer) => layer.id === doc.activeLayerId) ?? null;
   const stats = active ? layerStats(active) : null;
   const profile = active ? buildProfile(active.track) : [];
-  const range = selectedRange(active?.track ?? { segments: [] }, selection);
+  const range = contiguousSelection(active?.track ?? { segments: [] }, selection);
   const simplifyPreview = useMemo(() => {
     if (!active) return null;
     const simplified = simplifyTrack(active.track, simplifyTolerance);
-    return { points: allPoints(simplified).length, segments: simplified.segments.length };
+    return {
+      points: allPoints(simplified).length,
+      segments: simplified.segments.length,
+      distance: trackDistanceMeters(simplified.segments),
+    };
   }, [active, simplifyTolerance]);
+
+  useEffect(() => {
+    setNameDraft(doc?.name ?? '');
+  }, [doc?.id, doc?.name]);
+
+  useEffect(() => {
+    const check = () => setNarrow(window.innerWidth < 1024);
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
 
   const notify = (text: string) => {
     setMessage(text);
@@ -161,10 +182,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     }
     guard(() => {
       commit((current) =>
-        updateLayerTrack(current, active.id, (track) => {
-          const appended = appendPointsToTrack(track, points, drawTarget);
-          return appended;
-        }),
+        updateLayerTrack(current, active.id, (track) => appendPoints(track, points, drawTarget === 'start' ? 'start' : 'end')),
       );
       notify(drawTarget === 'start' ? '已追加到轨迹起点' : '已追加到轨迹终点');
     });
@@ -174,21 +192,6 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     setActiveLayerId(layerId);
   };
 
-  const appendPointsToTrack = (track: ReturnType<typeof emptyTrack>, points: TrackPoint[], target: DrawTarget) => {
-    const next = {
-      segments: track.segments.map((segment) => segment.map((point) => ({ ...point }))),
-    };
-    if (next.segments.length === 0) {
-      next.segments.push(points.map((point) => ({ ...point })));
-      return next;
-    }
-    if (target === 'end') {
-      next.segments[next.segments.length - 1].push(...points.map((point) => ({ ...point })));
-    } else {
-      next.segments[0].unshift(...points.map((point) => ({ ...point })).reverse());
-    }
-    return next;
-  };
 
   const deleteSelected = () => {
     if (!selection) return;
@@ -202,7 +205,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
 
   const copySelection = () => {
     if (!selection || !active) return;
-    const contiguous = selectedRange(active.track, selection);
+    const contiguous = contiguousSelection(active.track, selection);
     if (!contiguous) {
       notify('复制需要同一轨迹段内的连续选区');
       return;
@@ -239,11 +242,27 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     const clipboardStart = clipboard.segments[0]?.[0];
     const gap =
       targetPoints.length > 0 && clipboardStart ? distanceMeters(targetPoints[targetPoints.length - 1], clipboardStart) : 0;
+    let at: 'start' | 'end' = 'end';
+    if (selection && selection.vertices.length === 1) {
+      const vertex = selection.vertices[0];
+      if (vertex.segment === 0 && vertex.index === 0) at = 'start';
+    }
+    const targetStart = allPoints(targetLayer.track)[0];
+    const clipboardEnd = clipboard.segments[clipboard.segments.length - 1]?.at(-1);
+    const startGap =
+      at === 'start' && targetStart && clipboardEnd
+        ? distanceMeters(clipboardEnd, targetStart)
+        : 0;
     guard(() => {
       commit((current) =>
-        updateLayerTrack(current, targetLayer.id, (track) => appendSegments(track, clipboard.segments, 'end')),
+        updateLayerTrack(current, targetLayer.id, (track) => appendSegments(track, clipboard.segments, at)),
       );
-      notify(gap > 0.5 ? `已粘贴并直线连接，间距 ${Math.round(gap)} m` : `已粘贴 ${clipboardPoints} 个点`);
+      const finalGap = at === 'start' ? startGap : gap;
+      notify(
+        finalGap > 0.5
+          ? `已粘贴并直线连接，间距 ${Math.round(finalGap)} m`
+          : `已粘贴 ${clipboardPoints} 个点`,
+      );
     });
   };
 
@@ -280,7 +299,10 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
 
   const correct = (correction: Correction) => {
     if (!active || correction === 'none') return;
-    commit((current) => applyCorrectionToLayer(current, active.id, correction));
+    guard(() => {
+      commit((current) => applyCorrectionToLayer(current, active.id, correction));
+      notify('已完成坐标纠偏');
+    });
   };
 
   const importItems = (items: Array<{ fileName: string; text: string; options: ImportOptions }>) => {
@@ -322,6 +344,16 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
 
 
 
+  const selectAll = () => {
+    if (!active) return;
+    setSelection({
+      layerId: active.id,
+      vertices: active.track.segments.flatMap((segment, segmentIndex) =>
+        segment.map((_, index) => ({ segment: segmentIndex, index })),
+      ),
+    });
+  };
+
   const actionsRef = useRef({
     undo,
     redo,
@@ -330,8 +362,18 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     paste,
     setTool,
     onSaveNow,
+    clearSelection: () => setSelection(null),
   });
-  actionsRef.current = { undo, redo, deleteSelected, copySelection, paste, setTool, onSaveNow };
+  actionsRef.current = {
+    undo,
+    redo,
+    deleteSelected,
+    copySelection,
+    paste,
+    setTool,
+    onSaveNow,
+    clearSelection: () => setSelection(null),
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -364,6 +406,9 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
         actionsRef.current.deleteSelected();
         return;
       }
+      if (event.key === 'Escape') {
+        actionsRef.current.clearSelection();
+      }
       if (!mod && !event.altKey) {
         const key = event.key.toLowerCase();
         if (key === 'v') actionsRef.current.setTool('select');
@@ -388,8 +433,23 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
         </button>
         <span className="h-5 w-px bg-slate-700" />
         <input
-          value={doc.name}
-          onChange={(event) => commit((current) => ({ ...current, name: event.target.value, updatedAt: Date.now() }))}
+          value={nameDraft}
+          onChange={(event) => setNameDraft(event.target.value)}
+          onBlur={() => {
+            const trimmed = nameDraft.trim();
+            if (trimmed && trimmed !== doc.name) {
+              commit((current) => ({ ...current, name: trimmed, updatedAt: Date.now() }));
+            } else {
+              setNameDraft(doc.name);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+            if (event.key === 'Escape') {
+              setNameDraft(doc.name);
+              event.currentTarget.blur();
+            }
+          }}
           className="w-56 rounded border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-slate-100 outline-none hover:border-slate-700 focus:border-emerald-500"
         />
         <button
@@ -428,6 +488,11 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
         </button>
       </header>
 
+      {narrow ? (
+        <div className="border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+          窗口较窄：建议使用 1024px 以上宽度进行精细编辑。
+        </div>
+      ) : null}
       {saveState === 'failed' ? (
         <div className="border-b border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs text-rose-200">
           保存失败：浏览器存储可能已满或被禁用。请先导出一个备份，再刷新页面重试。
@@ -436,6 +501,16 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
 
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-900/50">
+          <div className="border-b border-slate-800 p-2">
+            <SettingsPanel
+              satelliteEnabled={settings.satelliteEnabled}
+              labelsEnabled={settings.labelsEnabled}
+              contoursEnabled={settings.contoursEnabled}
+              contourOpacity={settings.contourOpacity}
+              status={status}
+              onChange={settings.update}
+            />
+          </div>
           <LayerPanel
             doc={doc}
             onSelect={(layerId) => setActiveLayerView(layerId)}
@@ -475,6 +550,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
                 setSelection(selectionFromRange(active.id, segment, start, end));
               }}
               onLocate={(lat, lng) => map?.panTo([lat, lng])}
+              onDeleteSelection={deleteSelected}
             />
           </div>
         </aside>
@@ -510,13 +586,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
             onMoveVertex={(layerId, vertex, lat, lng) => {
               guard(() => {
                 commit((current) =>
-                  updateLayerTrack(current, layerId, (track) => ({
-                    segments: track.segments.map((segment, segmentIndex) =>
-                      segment.map((point, pointIndex) =>
-                        segmentIndex === vertex.segment && pointIndex === vertex.index ? { ...point, lat, lng } : point,
-                      ),
-                    ),
-                  })),
+                  updateLayerTrack(current, layerId, (track) => moveVertex(track, vertex, lat, lng)),
                 );
               });
             }}
@@ -525,44 +595,18 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
             }}
             onInsertVertexAt={(segment, index, fraction) => {
               if (!active) return;
-              const track = active.track;
-              const seg = track.segments[segment];
-              const next = seg[index];
-              if (!next) return;
-              const previous = seg[index];
-              const point = {
-                lat: previous.lat + (next.lat - previous.lat) * fraction,
-                lng: previous.lng + (next.lng - previous.lng) * fraction,
-                ele: previous.ele !== null && next.ele !== null ? Math.round(previous.ele + (next.ele - previous.ele) * fraction) : null,
-                time: previous.time !== null && next.time !== null ? Math.round(previous.time + (next.time - previous.time) * fraction) : null,
-              };
               guard(() => {
                 commit((current) =>
-                  updateLayerTrack(current, active.id, (currentTrack) => ({
-                    segments: currentTrack.segments.map((item, segmentIndex) =>
-                      segmentIndex === segment
-                        ? [...item.slice(0, index + 1), point, ...item.slice(index + 1)]
-                        : item,
-                    ),
-                  })),
+                  updateLayerTrack(current, active.id, (track) => {
+                    const inserted = insertPointAtFraction(track, segment, index, fraction);
+                    return inserted ?? track;
+                  }),
                 );
               });
             }}
             onStatusMessage={(text) => (text ? notify(text) : null)}
             onMapReady={setMap}
           />
-          <div className="pointer-events-none absolute right-3 top-3 z-[500] w-64">
-            <div className="pointer-events-auto">
-              <SettingsPanel
-                satelliteEnabled={settings.satelliteEnabled}
-                labelsEnabled={settings.labelsEnabled}
-                contoursEnabled={settings.contoursEnabled}
-                contourOpacity={settings.contourOpacity}
-                status={status}
-                onChange={settings.update}
-              />
-            </div>
-          </div>
           <div className="pointer-events-none absolute left-3 top-3 z-[500] max-w-[calc(100%-1.5rem)]">
             <div className="pointer-events-auto">
               <Toolbar
@@ -589,6 +633,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
             selection={selection}
             canSplit={Boolean(range)}
             onSplit={splitSelected}
+            onSelectAll={selectAll}
             onReverse={() => {
               if (!active) return;
               guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => reverseTrack(track))));
@@ -599,7 +644,17 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
               guard(() => {
                 const result = joinLayerSegments(doc, active.id);
                 commit(() => result.doc);
-                notify(result.gaps.length > 0 ? `已连接 ${result.gaps.length} 处轨迹段` : '没有可连接的轨迹段');
+                if (result.connected > 0) {
+                  notify(
+                    result.blocked.length > 0
+                      ? `已连接 ${result.connected} 处；${result.blocked.length} 处间距超过 50m，仍未连接`
+                      : `已连接 ${result.connected} 处轨迹段`,
+                  );
+                } else if (result.blocked.length > 0) {
+                  notify(`最大间距 ${Math.round(Math.max(...result.blocked))} m，超过 50m，未连接`);
+                } else {
+                  notify('没有可连接的轨迹段');
+                }
               });
             }}
             onClear={() => {
@@ -651,6 +706,9 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
             />
             <p className="mt-1 text-xs text-slate-300">
               容差 {simplifyTolerance} m → {simplifyPreview?.points ?? 0} 点 / {simplifyPreview?.segments ?? 0} 段（当前 {stats?.pointCount ?? 0} 点）
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              距离 {((stats?.distanceMeters ?? 0) / 1000).toFixed(2)} km → {((simplifyPreview?.distance ?? 0) / 1000).toFixed(2)} km
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300" onClick={() => setSimplifyOpen(false)}>

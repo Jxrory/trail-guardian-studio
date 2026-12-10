@@ -7,6 +7,7 @@ interface ProfileChartProps {
   selection: Selection | null;
   onBrush: (segment: number, start: number, end: number) => void;
   onLocate: (lat: number, lng: number) => void;
+  onDeleteSelection: () => void;
 }
 
 const WIDTH = 1000;
@@ -18,7 +19,7 @@ function timeLabel(millis: number | null): string {
   return new Date(millis).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 }
 
-export function ProfileChart({ profile, selection, onBrush, onLocate }: ProfileChartProps) {
+export function ProfileChart({ profile, selection, onBrush, onLocate, onDeleteSelection }: ProfileChartProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [brush, setBrush] = useState<{ start: number; end: number } | null>(null);
   const [hover, setHover] = useState<{ point: ProfilePoint; segment: number; index: number } | null>(null);
@@ -210,7 +211,16 @@ export function ProfileChart({ profile, selection, onBrush, onLocate }: ProfileC
               : '部分或全部轨迹点缺少海拔'}
         </span>
         {selection && selection.vertices.length > 0 ? (
-          <span className="text-emerald-300">已选 {selection.vertices.length} 点</span>
+          <span className="flex items-center gap-2">
+            <span className="text-emerald-300">已选 {selection.vertices.length} 点</span>
+            <button
+              type="button"
+              onClick={onDeleteSelection}
+              className="rounded border border-rose-500/40 px-2 py-0.5 text-rose-300 hover:bg-rose-500/10"
+            >
+              删除
+            </button>
+          </span>
         ) : null}
       </div>
     </div>

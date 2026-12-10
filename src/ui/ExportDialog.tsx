@@ -29,10 +29,15 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
     [includeWaypoints, includeElevation, includeTime, fileName],
   );
 
+  const orderedSelected = useMemo(
+    () => doc.layers.filter((layer) => selected.includes(layer.id)).map((layer) => layer.id),
+    [doc.layers, selected],
+  );
+
   const plan = useMemo(() => {
-    if (selected.length === 0) return { files: [], warnings: ['请至少选择一个图层'], pointCount: 0, byteLength: 0 };
-    return planExport(doc, selected, options, mode === 'zip' ? 'single' : mode);
-  }, [doc, selected, options, mode]);
+    if (orderedSelected.length === 0) return { files: [], warnings: ['请至少选择一个图层'], pointCount: 0, byteLength: 0 };
+    return planExport(doc, orderedSelected, options, mode === 'zip' ? 'single' : mode);
+  }, [doc, orderedSelected, options, mode]);
 
   const toggle = (layerId: string) => {
     setSelected((current) => {

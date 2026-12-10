@@ -250,3 +250,16 @@ describe('zipExportFiles', () => {
     expect(strFromU8(entries['重复 (3).gpx'])).toBe('third');
   });
 });
+
+describe('POI-only export', () => {
+  it('exports a layer with only waypoints', () => {
+    const doc = documentWith([
+      layer('layer-p', '仅标注', [], [poi('poi-1', 'water', '泉眼', 30.2, 120.2)]),
+    ]);
+    const plan = planExport(doc, ['layer-p'], options(), 'single');
+    expect(plan.files).toHaveLength(1);
+    expect(plan.files[0].content).toContain('<wpt');
+    expect(plan.files[0].content).not.toContain('<trkpt');
+    expect(plan.pointCount).toBe(0);
+  });
+});

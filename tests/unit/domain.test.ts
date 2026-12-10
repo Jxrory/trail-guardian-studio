@@ -269,3 +269,25 @@ describe('import mapping', () => {
     expect(layers[0].pois).toHaveLength(2);
   });
 });
+
+describe('waypoint correction', () => {
+  it('corrects waypoints together with the track', () => {
+    const file: ImportedFile = {
+      fileName: 'gcj.gpx',
+      tracks: [],
+      waypoints: [
+        { type: 'water', name: '泉', desc: '', lat: 30.245, lng: 120.125, ele: null, time: null },
+      ],
+      warnings: [],
+      skippedPoints: 0,
+    };
+    const { layers } = layersFromImportedFile(
+      file,
+      { identity: 'reference', splitPerTrk: false, correction: 'gcj02', includeWaypoints: true },
+      0,
+    );
+    const corrected = layers[0].pois[0];
+    expect(corrected.lat).not.toBeCloseTo(30.245, 6);
+    expect(corrected.lng).not.toBeCloseTo(120.125, 6);
+  });
+});

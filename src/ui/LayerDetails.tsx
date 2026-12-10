@@ -8,6 +8,7 @@ interface LayerDetailsProps {
   selection: Selection | null;
   canSplit: boolean;
   onSplit: () => void;
+  onSelectAll: () => void;
   onReverse: () => void;
   onSimplify: () => void;
   onJoin: () => void;
@@ -70,6 +71,9 @@ export function LayerDetails(props: LayerDetailsProps) {
       <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3">
         <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-400">轨迹操作</h3>
         <div className="grid grid-cols-2 gap-1.5 text-xs">
+          <Action disabled={layer.track.segments.length === 0} onClick={props.onSelectAll} title="选择活动图层全部轨迹点">
+            选择整条轨迹
+          </Action>
           <Action disabled={locked || !props.canSplit} onClick={props.onSplit} title="需要一个连续的选区">
             分割成新图层
           </Action>
@@ -102,7 +106,7 @@ export function LayerDetails(props: LayerDetailsProps) {
         </p>
         <div className="flex gap-1.5 text-[11px]">
           <Action
-            disabled={layer.origin.correction !== 'none'}
+            disabled={layer.origin.correction !== 'none' || locked}
             onClick={() => {
               if (window.confirm('将按 GCJ-02 → WGS84 纠偏整个图层，可撤销。继续吗？')) props.onCorrect('gcj02');
             }}
@@ -110,14 +114,16 @@ export function LayerDetails(props: LayerDetailsProps) {
             GCJ-02 纠偏
           </Action>
           <Action
-            disabled={layer.origin.correction !== 'none'}
+            disabled={layer.origin.correction !== 'none' || locked}
             onClick={() => {
               if (window.confirm('将按 BD-09 → WGS84 纠偏整个图层，可撤销。继续吗？')) props.onCorrect('bd09');
             }}
           >
             BD-09 纠偏
           </Action>
-          {layer.origin.correction !== 'none' ? (
+          {locked ? (
+            <span className="self-center text-slate-500">解锁后才能纠偏。</span>
+          ) : layer.origin.correction !== 'none' ? (
             <span className="self-center text-slate-500">如需重新纠偏，先撤销上一次操作。</span>
           ) : null}
         </div>

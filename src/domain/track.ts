@@ -281,6 +281,22 @@ export function extractSegmentRange(segment: TrackSegment, from: CutPoint, to: C
   return points;
 }
 
+export function contiguousSelection(
+  track: Track,
+  selection: Selection | null,
+): { segment: number; start: number; end: number } | null {
+  if (!selection || selection.vertices.length === 0) return null;
+  const sorted = uniqueSortedRefs(selection.vertices);
+  if (sorted.some((vertex) => vertex.segment !== sorted[0].segment)) return null;
+  if (sorted[sorted.length - 1].index - sorted[0].index + 1 !== sorted.length) return null;
+  if (!track.segments[sorted[0].segment]) return null;
+  return {
+    segment: sorted[0].segment,
+    start: sorted[0].index,
+    end: sorted[sorted.length - 1].index,
+  };
+}
+
 export function cutPointFromVertex(vertex: VertexRef): CutPoint {
   return { segment: vertex.segment, index: vertex.index, fraction: 0 };
 }

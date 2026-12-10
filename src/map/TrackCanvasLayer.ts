@@ -1,6 +1,5 @@
 import L from 'leaflet';
 import { DARK_MAP_BACKGROUND, POI_META } from '../domain/constants';
-import { distanceMeters } from '../domain/geo';
 import type { PlanDocument, Poi, Selection, TrackPoint, VertexRef } from '../domain/types';
 
 export interface BoxPreview {
@@ -447,10 +446,4 @@ function pointInPolygon(target: [number, number], polygon: L.LatLng[]): boolean 
 
 export function selectionContains(selection: Selection | null, vertex: VertexRef): boolean {
   return Boolean(selection?.vertices.some((item) => item.segment === vertex.segment && item.index === vertex.index));
-}
-
-export function trackLengthHint(points: TrackPoint[]): number {
-  let total = 0;
-  for (let index = 1; index < points.length; index += 1) total += distanceMeters(points[index - 1], points[index]);
-  return total;
 }

@@ -85,7 +85,11 @@ export function planExport(
         includeElevation: options.includeElevation,
         includeTime: options.includeTime,
       });
-      pointCount += countExportedPoints(content);
+      const exported = countExportedPoints(content);
+      if (built.pointCount > exported) {
+        warnings.push(`图层「${layerName}」跳过了 ${built.pointCount - exported} 个越界或无效点`);
+      }
+      pointCount += exported;
       files.push({
         name: singleFileName(layerName, usedNames),
         content,
@@ -119,10 +123,14 @@ export function planExport(
     includeTime: options.includeTime,
   });
 
+  const exported = countExportedPoints(content);
+  if (built.pointCount > exported) {
+    warnings.push(`合并导出跳过了 ${built.pointCount - exported} 个越界或无效点`);
+  }
   return {
     files: [{ name: fileName, content }],
     warnings,
-    pointCount: countExportedPoints(content),
+    pointCount: exported,
     byteLength: encodedLength(content),
   };
 }
