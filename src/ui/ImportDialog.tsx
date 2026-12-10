@@ -273,7 +273,7 @@ export function ImportDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
       data-testid="import-dialog"
       onKeyDown={handleKeyDown}
     >

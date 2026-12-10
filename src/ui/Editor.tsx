@@ -555,7 +555,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
           </div>
         </aside>
 
-        <main className="relative min-h-0 min-w-0 flex-1">
+        <main className="relative isolate min-h-0 min-w-0 flex-1">
           <EditorMap
             doc={doc}
             settings={settings}
@@ -697,7 +697,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
       />
 
       {simplifyOpen && active ? (
-        <div className="fixed inset-0 z-[800] grid place-items-center bg-slate-950/70 p-4">
+        <div className="fixed inset-0 z-[1000] grid place-items-center bg-slate-950/70 p-4">
           <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4">
             <h2 className="text-sm font-semibold text-slate-100">简化轨迹</h2>
             <p className="mt-1 text-[11px] text-slate-500">Douglas-Peucker，容差越大点数越少。</p>

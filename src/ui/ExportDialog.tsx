@@ -62,7 +62,7 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
   const androidWarning = mode === 'merged' && selected.length > 1;
 
   return (
-    <div className="fixed inset-0 z-[900] grid place-items-center bg-slate-950/70 p-4 backdrop-blur-sm" data-testid="export-dialog">
+    <div className="fixed inset-0 z-[1000] grid place-items-center bg-slate-950/70 p-4 backdrop-blur-sm" data-testid="export-dialog">
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl scrollbar-thin">
         <div className="mb-4 flex items-start justify-between">
           <div>
