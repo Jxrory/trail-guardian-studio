@@ -13,6 +13,7 @@ export interface CanvasState {
   draftPoints: TrackPoint[] | null;
   draftMode: 'click' | 'freehand' | null;
   snap: { lat: number; lng: number } | null;
+  snapCandidates: Array<{ lat: number; lng: number; primary: boolean }> | null;
   lassoPoints: L.LatLng[] | null;
   box: BoxPreview | null;
   hoverVertex: VertexRef | null;
@@ -29,6 +30,7 @@ const EMPTY_STATE: CanvasState = {
   draftPoints: null,
   draftMode: null,
   snap: null,
+  snapCandidates: null,
   lassoPoints: null,
   box: null,
   hoverVertex: null,
@@ -157,6 +159,21 @@ export class TrackCanvasLayer extends L.Layer {
       context.arc(point.x, point.y, 9, 0, Math.PI * 2);
       context.stroke();
       context.restore();
+    }
+
+    if (state.snapCandidates) {
+      for (const candidate of state.snapCandidates) {
+        const point = map.latLngToContainerPoint([candidate.lat, candidate.lng]);
+        context.save();
+        context.strokeStyle = candidate.primary ? '#34D399' : '#94A3B8';
+        context.fillStyle = candidate.primary ? 'rgba(52,211,153,0.18)' : 'rgba(148,163,184,0.12)';
+        context.lineWidth = candidate.primary ? 2.5 : 1.5;
+        context.beginPath();
+        context.arc(point.x, point.y, candidate.primary ? 11 : 7, 0, Math.PI * 2);
+        context.fill();
+        context.stroke();
+        context.restore();
+      }
     }
 
     if (state.box) {

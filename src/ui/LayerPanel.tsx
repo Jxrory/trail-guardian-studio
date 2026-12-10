@@ -133,7 +133,7 @@ export function LayerPanel(props: LayerPanelProps) {
                     )}
                     <div className="mt-0.5 flex min-w-0 items-center justify-between gap-1">
                       <p className="min-w-0 truncate whitespace-nowrap text-[10px] text-slate-500">
-                        {pointCount(layer)} 点 · {layer.track.segments.length} 段
+                        {pointCount(layer)} 点 · {layer.track.segments.length} 条路径
                         {layer.locked ? ' · 已锁定' : ''}
                       </p>
                       {editingId === layer.id ? null : (

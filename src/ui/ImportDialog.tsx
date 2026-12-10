@@ -378,7 +378,7 @@ export function ImportDialog({
                         <>
                           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                             <MetaItem label="轨迹点" value={`${stats.pointCount}`} />
-                            <MetaItem label="轨迹段" value={`${stats.segmentCount}`} />
+                            <MetaItem label="路径数" value={`${stats.segmentCount}`} />
                             <MetaItem label="标注点" value={`${stats.waypointCount}`} />
                             <MetaItem label="图层" value={`${estimatedLayers}`} />
                           </div>

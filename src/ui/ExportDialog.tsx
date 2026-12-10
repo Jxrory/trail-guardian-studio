@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { sanitizeFileName } from '../domain/document';
 import type { ExportOptions, PlanDocument } from '../domain/types';
 import { planExport, zipExportFiles, type ExportMode } from '../io/export';
+import { checkPaths } from '../domain/track';
 import { downloadBytes, downloadText } from '../io/download';
 
 interface ExportDialogProps {
@@ -15,6 +16,7 @@ type Mode = ExportMode | 'zip';
 export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProps) {
   const [selected, setSelected] = useState<string[]>(initialLayerIds);
   const [mode, setMode] = useState<Mode>(initialLayerIds.length > 1 ? 'merged' : 'single');
+  const [confirmed, setConfirmed] = useState(false);
   const [includeWaypoints, setIncludeWaypoints] = useState(true);
   const [includeElevation, setIncludeElevation] = useState(true);
   const [includeTime, setIncludeTime] = useState(true);
@@ -34,6 +36,25 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
     [doc.layers, selected],
   );
 
+  const pathWarnings = useMemo(() => {
+    const warnings: string[] = [];
+    for (const layer of doc.layers) {
+      if (!selected.includes(layer.id)) continue;
+      const check = checkPaths(layer.track);
+      if (check.pathCount > 1) {
+        warnings.push(`图层「${layer.name}」包含 ${check.pathCount} 条路径；继续导出会把它们同时写入 GPX，Android 会拍平所有 trkpt，可能产生跳点。`);
+      }
+      if (check.orphanPointCount > 0) {
+        warnings.push(`图层「${layer.name}」有 ${check.orphanPointCount} 个游离点（单点路径），导出时会忽略这些点。`);
+      }
+    }
+    return warnings;
+  }, [doc.layers, selected]);
+
+  useEffect(() => {
+    setConfirmed(false);
+  }, [selected, mode]);
+
   const plan = useMemo(() => {
     if (orderedSelected.length === 0) return { files: [], warnings: ['请至少选择一个图层'], pointCount: 0, byteLength: 0 };
     return planExport(doc, orderedSelected, options, mode === 'zip' ? 'single' : mode);
@@ -51,6 +72,10 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
 
   const download = () => {
     if (plan.files.length === 0) return;
+    if (pathWarnings.length > 0 && !confirmed) {
+      setConfirmed(true);
+      return;
+    }
     if (mode === 'zip') {
       const bytes = zipExportFiles(plan.files);
       downloadBytes(`${sanitizeFileName(fileName)}.zip`, bytes);
@@ -59,7 +84,10 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
     }
   };
 
-  const androidWarning = mode === 'merged' && selected.length > 1;
+  const multiPath = doc.layers.some(
+    (layer) => selected.includes(layer.id) && checkPaths(layer.track).pathCount > 1,
+  );
+  const androidWarning = (mode === 'merged' && selected.length > 1) || multiPath;
 
   return (
     <div className="fixed inset-0 z-[1000] grid place-items-center bg-slate-950/70 p-4 backdrop-blur-sm" data-testid="export-dialog">
@@ -132,8 +160,27 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
 
         {androidWarning ? (
           <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-200">
-            合并导出会生成多个 trk。Android 导入时会把所有 trkpt 拍平成一条轨迹；如果希望 Android 只得到一条目标路径，请调解图层顺序后合并导出，或单层导出。
+            导出会生成多个 trk/trkseg。Android 导入时会把所有 trkpt 拍平成一条轨迹，多路径或分叉结构可能产生跳点。
           </p>
+        ) : null}
+
+        {pathWarnings.length > 0 ? (
+          <div
+            data-testid="export-path-warning"
+            className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-200"
+          >
+            <p className="font-medium">路径检查提醒</p>
+            <ul className="mt-1 space-y-1">
+              {pathWarnings.map((warning) => (
+                <li key={warning}>· {warning}</li>
+              ))}
+            </ul>
+            {confirmed ? (
+              <p className="mt-1 font-medium">已确认：再次点击下载会同时导出全部路径。</p>
+            ) : (
+              <p className="mt-1">再次点击下载按钮，确认继续导出。</p>
+            )}
+          </div>
         ) : null}
 
         {plan.warnings.length > 0 ? (
@@ -163,7 +210,7 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
             onClick={download}
             className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            下载
+            {pathWarnings.length > 0 && !confirmed ? '确认检查结果并导出' : '下载'}
           </button>
         </div>
       </div>

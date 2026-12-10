@@ -1,7 +1,7 @@
 import { newId } from '../lib/id';
 import { DEFAULT_VIEW, LAYER_COLORS } from './constants';
 import { correctPoint, correctSegments, boundsOfSegments, boundsOfPoints, padBounds } from './geo';
-import { cloneTrack, allPoints, emptyTrack, joinSegments } from './track';
+import { cloneTrack, allPoints, emptyTrack } from './track';
 import type {
   Correction,
   ExportOptions,
@@ -394,16 +394,4 @@ export function stripExtension(fileName: string): string {
   return fileName.replace(/\.[^./\\]+$/, '').trim();
 }
 
-export function joinLayerSegments(
-  doc: PlanDocument,
-  layerId: string,
-  maxGapMeters = 50,
-): { doc: PlanDocument; connected: number; blocked: number[] } {
-  const layer = assertEditable(doc, layerId);
-  const joined = joinSegments(layer.track, maxGapMeters);
-  return {
-    doc: updateLayer(doc, layerId, (current) => ({ ...current, track: joined.track })),
-    connected: joined.gaps.filter((gap) => gap.fromSegment === gap.toSegment).length,
-    blocked: joined.gaps.filter((gap) => gap.fromSegment !== gap.toSegment).map((gap) => gap.distanceMeters),
-  };
-}
+

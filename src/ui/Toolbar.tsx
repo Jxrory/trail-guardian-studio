@@ -1,4 +1,5 @@
-import type { DrawTarget, EditorTool } from '../map/EditorMap';
+import type { DrawTarget } from '../domain/types';
+import type { EditorTool } from '../map/EditorMap';
 
 interface ToolbarProps {
   tool: EditorTool;
@@ -63,12 +64,12 @@ export function Toolbar({
           <span className="text-slate-500">绘制到</span>
           <select
             value={drawTarget}
+            data-testid="draw-target"
             onChange={(event) => onDrawTarget(event.target.value as DrawTarget)}
             className="rounded bg-slate-800 px-1 py-0.5 text-[11px] text-slate-200 outline-none"
           >
             <option value="new">新图层</option>
-            <option value="end">活动轨迹终点</option>
-            <option value="start">活动轨迹起点</option>
+            <option value="current">当前图层</option>
           </select>
         </label>
       ) : null}

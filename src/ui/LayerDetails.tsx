@@ -1,5 +1,6 @@
 import { POI_META, POI_TYPES } from '../domain/constants';
 import type { Correction, LayerStats, Poi, Selection, TrackLayer } from '../domain/types';
+import type { PathCheckResult } from '../domain/track';
 import { formatDateTime, formatDistance } from '../lib/format';
 
 interface LayerDetailsProps {
@@ -12,6 +13,8 @@ interface LayerDetailsProps {
   onReverse: () => void;
   onSimplify: () => void;
   onJoin: () => void;
+  onCheckPaths: () => void;
+  pathCheck: PathCheckResult | null;
   onClear: () => void;
   onExport: () => void;
   onZoom: () => void;
@@ -48,7 +51,7 @@ export function LayerDetails(props: LayerDetailsProps) {
         </div>
         <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
           <Stat label="点数" value={stats ? String(stats.pointCount) : '—'} />
-          <Stat label="段数" value={stats ? String(stats.segmentCount) : '—'} />
+          <Stat label="路径数" value={stats ? String(stats.segmentCount) : '—'} />
           <Stat label="距离" value={stats ? formatDistance(stats.distanceMeters) : '—'} />
           <Stat label="爬升" value={stats ? `${Math.round(stats.elevationGainMeters)} m` : '—'} />
           <Stat
@@ -83,8 +86,11 @@ export function LayerDetails(props: LayerDetailsProps) {
           <Action disabled={locked} onClick={props.onSimplify}>
             简化…
           </Action>
-          <Action disabled={locked} onClick={props.onJoin}>
-            连接轨迹段
+          <Action disabled={locked} onClick={props.onJoin} title="只合并端点相接的路径，不插入直线">
+            合并相接路径
+          </Action>
+          <Action onClick={props.onCheckPaths} title="检查路径数量与游离点">
+            检查路径
           </Action>
           <Action disabled={locked} onClick={props.onClear} danger>
             清空轨迹
@@ -92,6 +98,26 @@ export function LayerDetails(props: LayerDetailsProps) {
           <Action onClick={props.onZoom}>缩放到图层</Action>
           <Action onClick={props.onExport}>导出该图层</Action>
         </div>
+        {props.pathCheck ? (
+          <div
+            data-testid="path-check-result"
+            className={`mt-2 rounded-lg border px-2.5 py-2 text-[11px] leading-5 ${
+              props.pathCheck.pathCount === 1 && props.pathCheck.orphanPointCount === 0
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+            }`}
+          >
+            <p className="font-medium">
+              {props.pathCheck.pathCount === 1 && props.pathCheck.orphanPointCount === 0
+                ? '路径完整：只有一条路径'
+                : `存在 ${props.pathCheck.pathCount} 条路径${props.pathCheck.orphanPointCount > 0 ? `、${props.pathCheck.orphanPointCount} 个游离点` : ''}`}
+            </p>
+            <p className="text-[10px] opacity-80">
+              路径数 {props.pathCheck.pathCount} · 游离点 {props.pathCheck.orphanPointCount}
+              {props.pathCheck.pathCount > 1 ? ` · 独立路径 ${props.pathCheck.independentPathCount}` : ''}
+            </p>
+          </div>
+        ) : null}
         {props.selection ? (
           <p className="mt-2 text-[11px] text-slate-500">
             已选 {props.selection.vertices.length} 个点；Delete 删除，Ctrl/Cmd+C 复制选段。

@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  appendPoints,
+  appendNewSegment,
+  applyDrawnPath,
+  checkPaths,
+  continueFromAnchor,
   deleteSelection,
   extractSegmentRange,
   insertPointAtFraction,
+  isClosedSegment,
   layerStats,
+  mergePastedPath,
   splitTrack,
   buildProfile,
+  trackOpenEnds,
 } from '../../src/domain/track';
 import {
   addLayer,
@@ -115,20 +121,144 @@ describe('vertex editing', () => {
   });
 });
 
-describe('append', () => {
-  it('prepends points in the correct order at the start', () => {
+describe('draw anchors', () => {
+  const point = (lat: number, lng = 120) => ({ lat, lng, ele: null, time: null });
+
+  it('lists open ends of every segment and skips closed segments', () => {
     const track: Track = {
-      segments: [[{ lat: 30.001, lng: 120, ele: 0, time: null }]],
-    };
-    const result = appendPoints(
-      track,
-      [
-        { lat: 30.0, lng: 120, ele: 0, time: null },
-        { lat: 30.0005, lng: 120, ele: 0, time: null },
+      segments: [
+        [point(1), point(2), point(3)],
+        [point(4), point(5), point(6)],
+        [point(7), point(8), point(7)],
       ],
-      'start',
+    };
+    const ends = trackOpenEnds(track);
+    expect(ends.map((end) => `${end.segment}:${end.end}`)).toEqual([
+      '0:start',
+      '0:end',
+      '1:start',
+      '1:end',
+    ]);
+    expect(isClosedSegment(track.segments[2])).toBe(true);
+  });
+
+  it('continues the middle segment and removes the duplicate anchor', () => {
+    const track: Track = {
+      segments: [
+        [point(1), point(2)],
+        [point(3), point(4), point(5)],
+        [point(6), point(7)],
+      ],
+    };
+    const result = continueFromAnchor(track, [point(5), point(5.5), point(6)], {
+      segment: 1,
+      end: 'end',
+    });
+    expect(result.segments[1].map((item) => item.lat)).toEqual([3, 4, 5, 5.5, 6]);
+    expect(result.segments[0]).toHaveLength(2);
+    expect(result.segments[2]).toHaveLength(2);
+  });
+
+  it('prepends from a segment start in draw order', () => {
+    const track: Track = { segments: [[point(1), point(2), point(3)]] };
+    const result = continueFromAnchor(track, [point(1), point(0.5), point(0)], {
+      segment: 0,
+      end: 'start',
+    });
+    expect(result.segments[0].map((item) => item.lat)).toEqual([0, 0.5, 1, 2, 3]);
+  });
+
+  it('closes a segment when a start continuation returns to its other end', () => {
+    const track: Track = { segments: [[point(1), point(2), point(3)]] };
+    const result = continueFromAnchor(track, [point(1), point(0), point(3)], {
+      segment: 0,
+      end: 'start',
+    });
+    expect(result.segments[0].map((item) => item.lat)).toEqual([3, 0, 1, 2, 3]);
+    expect(isClosedSegment(result.segments[0])).toBe(true);
+  });
+
+  it('merges the drawn end anchor with another path', () => {
+    const track: Track = {
+      segments: [
+        [point(1), point(2), point(3)],
+        [point(4), point(5), point(6)],
+      ],
+    };
+    const result = applyDrawnPath(
+      track,
+      [point(3), point(3.5), point(4)],
+      { segment: 0, end: 'end' },
+      { segment: 1, end: 'start' },
     );
-    expect(result.segments[0].map((point) => point.lat)).toEqual([30.0005, 30.0, 30.001]);
+    expect(result.merges).toBe(1);
+    expect(result.track.segments).toHaveLength(1);
+    expect(result.track.segments[0].map((item) => item.lat)).toEqual([1, 2, 3, 3.5, 4, 5, 6]);
+  });
+
+  it('merges a head attachment in the correct direction', () => {
+    const track: Track = {
+      segments: [
+        [point(1), point(2)],
+        [point(4), point(5)],
+      ],
+    };
+    const result = applyDrawnPath(
+      track,
+      [point(1), point(0), point(4)],
+      { segment: 0, end: 'start' },
+      { segment: 1, end: 'start' },
+    );
+    expect(result.merges).toBe(1);
+    expect(result.track.segments).toHaveLength(1);
+    expect(result.track.segments[0].map((item) => item.lat)).toEqual([5, 4, 0, 1, 2]);
+  });
+
+  it('closes a path without merging another path', () => {
+    const track: Track = { segments: [[point(1), point(2), point(3)]] };
+    const result = applyDrawnPath(
+      track,
+      [point(1), point(0), point(3)],
+      { segment: 0, end: 'start' },
+      { segment: 0, end: 'end' },
+    );
+    expect(result.merges).toBe(0);
+    expect(result.closed).toBe(true);
+    expect(result.track.segments).toHaveLength(1);
+  });
+
+  it('pastes a far path as a separate path and a touching path as a merge', () => {
+    const track: Track = { segments: [[point(1), point(2), point(3)]] };
+    const far = mergePastedPath(track, [point(10), point(11)]);
+    expect(far.merges).toBe(0);
+    expect(far.track.segments).toHaveLength(2);
+
+    const touching = mergePastedPath(track, [point(3), point(4), point(5)]);
+    expect(touching.merges).toBe(1);
+    expect(touching.track.segments).toHaveLength(1);
+    expect(touching.track.segments[0].map((item) => item.lat)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('reports path count and orphan points', () => {
+    const track: Track = {
+      segments: [
+        [point(1), point(2), point(3)],
+        [point(4)],
+        [point(10), point(11), point(12)],
+      ],
+    };
+    const result = checkPaths(track);
+    expect(result.pathCount).toBe(2);
+    expect(result.orphanPointCount).toBe(1);
+    expect(result.independentPathCount).toBe(2);
+  });
+
+  it('adds a disconnected segment without changing existing segments', () => {
+    const track: Track = { segments: [[point(1), point(2)]] };
+    const result = appendNewSegment(track, [point(5), point(6)]);
+    expect(result.segments).toHaveLength(2);
+    expect(result.segments[0].map((item) => item.lat)).toEqual([1, 2]);
+    expect(result.segments[1].map((item) => item.lat)).toEqual([5, 6]);
   });
 });
 

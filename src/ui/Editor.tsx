@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type L from 'leaflet';
-import type { Correction, DependencyStatus, ImportOptions, Poi, PoiDraft, TrackLayer, TrackPoint } from '../domain/types';
+import type {
+  Correction,
+  DependencyStatus,
+  DrawAnchor,
+  DrawTarget,
+  ImportOptions,
+  Poi,
+  PoiDraft,
+  TrackLayer,
+  TrackPoint,
+} from '../domain/types';
 import {
   addLayer,
   addPoi,
@@ -8,7 +18,6 @@ import {
   createLayer,
   duplicateLayer,
   layersFromImportedFile,
-  joinLayerSegments,
   layerBounds,
   nextColor,
   removeLayer,
@@ -25,9 +34,12 @@ import {
 } from '../domain/document';
 import {
   allPoints,
-  appendPoints,
-  appendSegments,
+  applyDrawnPath,
   buildProfile,
+  checkPaths,
+  mergeCoincidentPaths,
+  mergePastedPath,
+  type PathCheckResult,
   contiguousSelection,
   deleteSelection,
   emptyTrack,
@@ -40,10 +52,10 @@ import {
   splitTrack,
   simplifyTrack,
 } from '../domain/track';
-import { distanceMeters, trackDistanceMeters } from '../domain/geo';
+import { trackDistanceMeters } from '../domain/geo';
 import { parseTrackFile } from '../io/gpx';
 import { sampleElevation } from '../map/terrainSampler';
-import { EditorMap, type EditorTool, type DrawTarget } from '../map/EditorMap';
+import { EditorMap, type EditorTool } from '../map/EditorMap';
 import { useEditorStore } from '../store/editorStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { ImportDialog } from './ImportDialog';
@@ -93,6 +105,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
   const [exportLayerIds, setExportLayerIds] = useState<string[] | null>(null);
   const [simplifyOpen, setSimplifyOpen] = useState(false);
   const [simplifyTolerance, setSimplifyTolerance] = useState(5);
+  const [pathCheck, setPathCheck] = useState<PathCheckResult | null>(null);
   const [map, setMap] = useState<L.Map | null>(null);
   const [status, setStatus] = useState<DependencyStatus>({ satellite: 'loading', labels: 'loading', contours: 'loading' });
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -117,6 +130,10 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
   useEffect(() => {
     setNameDraft(doc?.name ?? '');
   }, [doc?.id, doc?.name]);
+
+  useEffect(() => {
+    setPathCheck(null);
+  }, [active?.id, active?.track]);
 
   useEffect(() => {
     const check = () => setNarrow(window.innerWidth < 1024);
@@ -160,7 +177,11 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     map?.panTo([poi.lat, poi.lng]);
   };
 
-  const handleDrawComplete = async (rawPoints: TrackPoint[]) => {
+  const handleDrawComplete = async (
+    rawPoints: TrackPoint[],
+    anchor: DrawAnchor | null,
+    endAnchor: DrawAnchor | null,
+  ) => {
     let points = rawPoints;
     if (demSampling) {
       const zoom = map?.getZoom() ?? 15;
@@ -180,16 +201,44 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
       notify('已创建新轨迹图层');
       return;
     }
+
+    const targetLayerId = anchor?.layerId ?? active.id;
+    const targetLayer = doc.layers.find((layer) => layer.id === targetLayerId) ?? active;
+    let merges = 0;
+    let closed = false;
     guard(() => {
       commit((current) =>
-        updateLayerTrack(current, active.id, (track) => appendPoints(track, points, drawTarget === 'start' ? 'start' : 'end')),
+        updateLayerTrack(current, targetLayerId, (track) => {
+          const result = applyDrawnPath(track, points, anchor, endAnchor);
+          merges = result.merges;
+          closed = result.closed;
+          return result.track;
+        }),
       );
-      notify(drawTarget === 'start' ? '已追加到轨迹起点' : '已追加到轨迹终点');
+      const action = anchor
+        ? `已从「${targetLayer.name}」路径 ${anchor.segment + 1} ${anchor.end === 'start' ? '头部' : '尾部'}续画`
+        : `已在「${targetLayer.name}」新起一条路径`;
+      const mergeText = merges > 0 ? `，合并了 ${merges} 处相接路径` : '';
+      const closeText = closed ? '，路径已闭合' : '';
+      notify(`${action}${mergeText}${closeText}`);
     });
   };
 
   const setActiveLayerView = (layerId: string) => {
     setActiveLayerId(layerId);
+  };
+
+  const checkActivePaths = () => {
+    if (!active) return;
+    const result = checkPaths(active.track);
+    setPathCheck(result);
+    if (result.pathCount === 1 && result.orphanPointCount === 0) {
+      notify('路径检查通过：图层内只有一条路径');
+      return;
+    }
+    notify(
+      `路径检查：${result.pathCount} 条路径，${result.orphanPointCount} 个游离点`,
+    );
   };
 
 
@@ -207,7 +256,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     if (!selection || !active) return;
     const contiguous = contiguousSelection(active.track, selection);
     if (!contiguous) {
-      notify('复制需要同一轨迹段内的连续选区');
+      notify('复制需要同一条路径内的连续选区');
       return;
     }
     const segment = active.track.segments[contiguous.segment];
@@ -222,46 +271,47 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
 
   const paste = () => {
     if (!clipboard) return;
-    const targetLayer = active && !active.locked ? active : null;
     const clipboardPoints = clipboard.segments.reduce((total, segment) => total + segment.length, 0);
+    const targetLayer = active && !active.locked ? active : null;
     if (!targetLayer) {
       if (active?.locked) {
         notify('活动图层已锁定，无法粘贴');
         return;
       }
+      const merged = mergeCoincidentPaths({
+        segments: clipboard.segments.map((segment) => segment.map((point) => ({ ...point }))),
+      });
       const layer = createLayer({
         name: `${clipboard.sourceLayerName} 片段`,
-        track: { segments: clipboard.segments.map((segment) => segment.map((point) => ({ ...point }))) },
+        track: merged.track,
         color: nextColor(doc.layers),
       });
       commit((current) => addLayer(current, layer));
-      notify('已粘贴为新图层');
+      notify(
+        merged.merges > 0
+          ? `已粘贴为新图层，并合并 ${merged.merges} 处相接路径`
+          : '已粘贴为新图层',
+      );
       return;
     }
-    const targetPoints = allPoints(targetLayer.track);
-    const clipboardStart = clipboard.segments[0]?.[0];
-    const gap =
-      targetPoints.length > 0 && clipboardStart ? distanceMeters(targetPoints[targetPoints.length - 1], clipboardStart) : 0;
-    let at: 'start' | 'end' = 'end';
-    if (selection && selection.vertices.length === 1) {
-      const vertex = selection.vertices[0];
-      if (vertex.segment === 0 && vertex.index === 0) at = 'start';
-    }
-    const targetStart = allPoints(targetLayer.track)[0];
-    const clipboardEnd = clipboard.segments[clipboard.segments.length - 1]?.at(-1);
-    const startGap =
-      at === 'start' && targetStart && clipboardEnd
-        ? distanceMeters(clipboardEnd, targetStart)
-        : 0;
+
+    let merges = 0;
     guard(() => {
       commit((current) =>
-        updateLayerTrack(current, targetLayer.id, (track) => appendSegments(track, clipboard.segments, at)),
+        updateLayerTrack(current, targetLayer.id, (track) => {
+          let next = track;
+          for (const segment of clipboard.segments) {
+            const result = mergePastedPath(next, segment);
+            next = result.track;
+            merges += result.merges;
+          }
+          return next;
+        }),
       );
-      const finalGap = at === 'start' ? startGap : gap;
       notify(
-        finalGap > 0.5
-          ? `已粘贴并直线连接，间距 ${Math.round(finalGap)} m`
-          : `已粘贴 ${clipboardPoints} 个点`,
+        merges > 0
+          ? `已粘贴为新路径，并合并 ${merges} 处端点相接的路径`
+          : `已粘贴为新路径（${clipboardPoints} 个点，未与现有路径合并）`,
       );
     });
   };
@@ -566,7 +616,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
             onPointerMove={setCoords}
             onStatusChange={setStatus}
             onSelect={setSelection}
-            onDrawComplete={(points) => void handleDrawComplete(points)}
+            onDrawComplete={(points, anchor, endAnchor) => void handleDrawComplete(points, anchor, endAnchor)}
             onAddPoi={(lat, lng) => {
               if (!active) {
                 notify('请先选择一个活动图层');
@@ -644,22 +694,18 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
               guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => reverseTrack(track))));
             }}
             onSimplify={() => setSimplifyOpen(true)}
+            onCheckPaths={checkActivePaths}
+            pathCheck={pathCheck}
             onJoin={() => {
               if (!active) return;
+              const merged = mergeCoincidentPaths(active.track);
+              if (merged.merges === 0) {
+                notify('没有端点相接的路径');
+                return;
+              }
               guard(() => {
-                const result = joinLayerSegments(doc, active.id);
-                commit(() => result.doc);
-                if (result.connected > 0) {
-                  notify(
-                    result.blocked.length > 0
-                      ? `已连接 ${result.connected} 处；${result.blocked.length} 处间距超过 50m，仍未连接`
-                      : `已连接 ${result.connected} 处轨迹段`,
-                  );
-                } else if (result.blocked.length > 0) {
-                  notify(`最大间距 ${Math.round(Math.max(...result.blocked))} m，超过 50m，未连接`);
-                } else {
-                  notify('没有可连接的轨迹段');
-                }
+                commit((current) => updateLayerTrack(current, active.id, () => merged.track));
+                notify(`已合并 ${merged.merges} 处端点相接的路径`);
               });
             }}
             onClear={() => {
@@ -710,7 +756,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
               className="mt-3 w-full accent-emerald-500"
             />
             <p className="mt-1 text-xs text-slate-300">
-              容差 {simplifyTolerance} m → {simplifyPreview?.points ?? 0} 点 / {simplifyPreview?.segments ?? 0} 段（当前 {stats?.pointCount ?? 0} 点）
+              容差 {simplifyTolerance} m → {simplifyPreview?.points ?? 0} 点 / {simplifyPreview?.segments ?? 0} 条路径（当前 {stats?.pointCount ?? 0} 点）
             </p>
             <p className="mt-0.5 text-[11px] text-slate-500">
               距离 {((stats?.distanceMeters ?? 0) / 1000).toFixed(2)} km → {((simplifyPreview?.distance ?? 0) / 1000).toFixed(2)} km

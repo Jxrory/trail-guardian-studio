@@ -62,6 +62,15 @@ export interface PlanDocument {
   panelCollapsed: boolean;
 }
 
+export type DrawTarget = 'new' | 'current';
+
+/** A snapped continuation point on a track segment. */
+export interface DrawAnchor {
+  layerId: string;
+  segment: number;
+  end: 'start' | 'end';
+}
+
 export interface VertexRef {
   segment: number;
   index: number;

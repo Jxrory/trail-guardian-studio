@@ -1,6 +1,20 @@
 import { expect, test } from '@playwright/test';
 import fs from 'node:fs/promises';
 
+async function pointOnMap(page: import('@playwright/test').Page, lat: number, lng: number) {
+  const box = await page.getByTestId('map-canvas').boundingBox();
+  if (!box) throw new Error('map not found');
+  const point = await page.evaluate(
+    ([latitude, longitude]) => {
+      const map = (window as unknown as { __tgMap?: { latLngToContainerPoint: (value: [number, number]) => { x: number; y: number } } }).__tgMap;
+      if (!map) throw new Error('map missing');
+      return map.latLngToContainerPoint([latitude, longitude]);
+    },
+    [lat, lng],
+  );
+  return { x: box.x + point.x, y: box.y + point.y };
+}
+
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
@@ -48,18 +62,84 @@ test('draws with freehand and appends to the active track', async ({ page }) => 
   await expect(page.locator('[data-testid^="layer-row-"]').first()).toContainText('2 点');
 
   await page.getByTestId('tool-freehand').click();
-  await page.locator('select').selectOption('end');
+  await page.getByTestId('draw-target').selectOption('current');
   await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.52);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.52, box.y + box.height * 0.56, { steps: 20 });
   await page.mouse.up();
   await expect(page.locator('[data-testid^="layer-row-"]').first()).not.toContainText('2 点');
+  await expect(page.locator('[data-testid^="layer-row-"]').first()).toContainText('1 条路径');
   const text = await page.locator('[data-testid^="layer-row-"]').first().innerText();
   const points = Number(text.match(/(\d+) 点/)?.[1] ?? 0);
   expect(points).toBeGreaterThan(2);
 
   await page.keyboard.press('Control+z');
   await expect(page.locator('[data-testid^="layer-row-"]').first()).toContainText('2 点');
+});
+
+test('continues from an open end, starts a disconnected segment, and resolves anchor ties', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '+ 新建文档' }).click();
+  await page.setInputFiles('#editor-import-input', 'tests/fixtures/reference-a.gpx');
+  await expect(page.getByTestId('import-dialog')).toBeVisible();
+  await page.locator('input[name="import-identity"][value="mine"]').check({ force: true });
+  await page.getByTestId('import-confirm').click();
+  const row = page.locator('[data-testid="layer-row-reference-a"]');
+  await expect(row).toContainText('9 点 · 2 条路径');
+
+  await page.getByTestId('tool-draw').click();
+  await page.getByLabel('DEM 采样海拔').uncheck();
+  await page.getByTestId('draw-target').selectOption('current');
+
+  // Continue from the unique start of the first segment.
+  const start = await pointOnMap(page, 30.245, 120.125);
+  await page.mouse.click(start.x, start.y);
+  const extension = await pointOnMap(page, 30.2445, 120.1245);
+  await page.mouse.click(extension.x, extension.y);
+  await page.keyboard.press('Enter');
+  await expect(row).toContainText('10 点 · 2 条路径');
+
+  // No open end under the first click: add a disconnected segment in the same layer.
+  const box = await page.getByTestId('map-canvas').boundingBox();
+  if (!box) throw new Error('map missing');
+  await page.mouse.click(box.x + box.width * 0.22, box.y + box.height * 0.22);
+  await page.mouse.click(box.x + box.width * 0.27, box.y + box.height * 0.25);
+  await page.keyboard.press('Enter');
+  await expect(row).toContainText('12 点 · 3 条路径');
+
+  // Two segments share one endpoint: clicking there must ask which anchor to use.
+  const shared = await pointOnMap(page, 30.247, 120.127);
+  await page.mouse.click(shared.x, shared.y);
+  const picker = page.getByTestId('anchor-picker');
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole('button', { name: /路径 1 · 尾部/ })).toBeVisible();
+  await expect(picker.getByRole('button', { name: /路径 2 · 头部/ })).toBeVisible();
+  await picker.getByRole('button', { name: /路径 1 · 尾部/ }).click();
+  const afterShared = await pointOnMap(page, 30.2475, 120.126);
+  await page.mouse.click(afterShared.x, afterShared.y);
+  await page.keyboard.press('Enter');
+  await expect(row).toContainText('13 点 · 3 条路径');
+});
+
+test('checks paths and merges endpoint-touching paths', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '+ 新建文档' }).click();
+  await page.setInputFiles('#editor-import-input', 'tests/fixtures/reference-a.gpx');
+  await page.locator('input[name="import-identity"][value="mine"]').check({ force: true });
+  await page.getByTestId('import-confirm').click();
+  const row = page.locator('[data-testid="layer-row-reference-a"]');
+  await expect(row).toContainText('9 点 · 2 条路径');
+
+  await page.getByRole('button', { name: '检查路径' }).click();
+  const result = page.getByTestId('path-check-result');
+  await expect(result).toContainText('存在 2 条路径');
+  await expect(result).toContainText('游离点 0');
+  await expect(result).toContainText('独立路径 0');
+
+  await page.getByRole('button', { name: '合并相接路径' }).click();
+  await expect(row).toContainText('8 点 · 1 条路径');
+  await page.getByRole('button', { name: '检查路径' }).click();
+  await expect(page.getByTestId('path-check-result')).toContainText('路径完整：只有一条路径');
 });
 
 test('exports merged multi-track files, ZIP files and waypoints', async ({ page }) => {
@@ -79,6 +159,8 @@ test('exports merged multi-track files, ZIP files and waypoints', async ({ page 
 
   const mergedDownload = page.waitForEvent('download');
   await page.getByTestId('export-download').click();
+  await expect(page.getByTestId('export-path-warning')).toBeVisible();
+  await page.getByTestId('export-download').click();
   const merged = await mergedDownload;
   const mergedFile = await merged.path();
   if (!mergedFile) throw new Error('no merged download');
@@ -87,6 +169,7 @@ test('exports merged multi-track files, ZIP files and waypoints', async ({ page 
 
   await page.getByTestId('export-mode-zip').click();
   const zipDownload = page.waitForEvent('download');
+  await page.getByTestId('export-download').click();
   await page.getByTestId('export-download').click();
   const zip = await zipDownload;
   expect(zip.suggestedFilename()).toMatch(/\.zip$/);
@@ -98,6 +181,7 @@ test('exports merged multi-track files, ZIP files and waypoints', async ({ page 
   await page.getByTestId('export-layer-reference-a 副本').click();
   await page.getByTestId('export-mode-single').click();
   const singleDownload = page.waitForEvent('download');
+  await page.getByTestId('export-download').click();
   await page.getByTestId('export-download').click();
   const single = await singleDownload;
   const singleFile = await single.path();

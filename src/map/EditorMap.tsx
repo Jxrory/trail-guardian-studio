@@ -2,18 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import type {
   DependencyStatus,
+  DrawAnchor,
+  DrawTarget,
   PlanDocument,
   Selection,
   TrackPoint,
   VertexRef,
 } from '../domain/types';
-import { moveVertex, pointAtFraction } from '../domain/track';
+import { moveVertex, pointAtFraction, trackOpenEnds } from '../domain/track';
 import { simplifySegment } from '../domain/geo';
 import { MapView } from './MapView';
 import { TrackCanvasLayer, type HitResult } from './TrackCanvasLayer';
 
 export type EditorTool = 'select' | 'draw' | 'freehand' | 'poi';
-export type DrawTarget = 'new' | 'start' | 'end';
 
 interface EditorMapProps {
   doc: PlanDocument;
@@ -31,7 +32,7 @@ interface EditorMapProps {
   onPointerMove: (coords: { lat: number; lng: number } | null) => void;
   onStatusChange: (status: DependencyStatus) => void;
   onSelect: (selection: Selection | null) => void;
-  onDrawComplete: (points: TrackPoint[]) => void;
+  onDrawComplete: (points: TrackPoint[], anchor: DrawAnchor | null, endAnchor: DrawAnchor | null) => void;
   onAddPoi: (lat: number, lng: number) => void;
   onEditPoi: (layerId: string, poiId: string) => void;
   onMoveVertex: (layerId: string, vertex: VertexRef, lat: number, lng: number) => void;
@@ -63,15 +64,25 @@ interface DragPoiState {
   started: boolean;
 }
 
+interface OpenEndCandidate {
+  anchor: DrawAnchor;
+  lat: number;
+  lng: number;
+  distance: number;
+}
+
 export function EditorMap(props: EditorMapProps) {
   const { doc, settings, tool, selection } = props;
   const [map, setMap] = useState<L.Map | null>(null);
   const [draftActive, setDraftActive] = useState(false);
+  const [anchorPicker, setAnchorPicker] = useState<{ candidates: OpenEndCandidate[]; mode: 'start' | 'end' } | null>(null);
   const canvasRef = useRef<TrackCanvasLayer | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
   const toolRef = useRef(tool);
   toolRef.current = tool;
+  const drawTargetRef = useRef<DrawTarget>(props.drawTarget);
+  drawTargetRef.current = props.drawTarget;
   const docRef = useRef(doc);
   docRef.current = doc;
   const selectionRef = useRef(selection);
@@ -86,6 +97,10 @@ export function EditorMap(props: EditorMapProps) {
   const pressRef = useRef<{ point: L.Point; latlng: L.LatLng } | null>(null);
   const suppressClickRef = useRef(false);
   const snapRef = useRef<{ lat: number; lng: number } | null>(null);
+  const drawAnchorRef = useRef<DrawAnchor | null>(null);
+  const drawEndAnchorRef = useRef<DrawAnchor | null>(null);
+  const anchorPickerRef = useRef<{ candidates: OpenEndCandidate[]; mode: 'start' | 'end' } | null>(null);
+  anchorPickerRef.current = anchorPicker;
   const spaceRef = useRef(false);
 
   useEffect(() => {
@@ -120,6 +135,78 @@ export function EditorMap(props: EditorMapProps) {
         }
       }
       return best ? { lat: best.lat, lng: best.lng } : null;
+    };
+
+    const findOpenEndCandidates = (latlng: L.LatLng): OpenEndCandidate[] => {
+      if (drawTargetRef.current !== 'current') return [];
+      const active = activeLayer();
+      if (!active || active.locked) return [];
+      const target = map.latLngToContainerPoint(latlng);
+      return trackOpenEnds(active.track)
+        .map((openEnd) => {
+          const screen = map.latLngToContainerPoint([openEnd.point.lat, openEnd.point.lng]);
+          return {
+            anchor: {
+              layerId: active.id,
+              segment: openEnd.segment,
+              end: openEnd.end,
+            } satisfies DrawAnchor,
+            lat: openEnd.point.lat,
+            lng: openEnd.point.lng,
+            distance: Math.hypot(screen.x - target.x, screen.y - target.y),
+          };
+        })
+        .filter((candidate) => candidate.distance <= SNAP_PX)
+        .sort((a, b) => a.distance - b.distance);
+    };
+
+    const isAmbiguousAnchor = (candidates: OpenEndCandidate[]): boolean =>
+      candidates.length > 1 && candidates[1].distance - candidates[0].distance < 4;
+
+    const findPathPointSnap = (latlng: L.LatLng): { lat: number; lng: number } | null => {
+      const active = activeLayer();
+      if (!active || map.getZoom() < 13) return null;
+      const target = map.latLngToContainerPoint(latlng);
+      let best: { lat: number; lng: number; distance: number } | null = null;
+
+      const consider = (candidate: L.LatLng, distance: number) => {
+        if (distance > SNAP_PX || (best && distance >= best.distance)) return;
+        best = { lat: candidate.lat, lng: candidate.lng, distance };
+      };
+
+      for (const segment of active.track.segments) {
+        for (let index = 0; index < segment.length; index += 1) {
+          const point = segment[index];
+          const screen = map.latLngToContainerPoint([point.lat, point.lng]);
+          consider(L.latLng(point.lat, point.lng), screen.distanceTo(target));
+          if (index === 0) continue;
+          const previous = segment[index - 1];
+          const a = map.latLngToContainerPoint([previous.lat, previous.lng]);
+          const b = screen;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const lengthSquared = dx * dx + dy * dy;
+          if (lengthSquared === 0) continue;
+          const t = Math.max(0, Math.min(1, ((target.x - a.x) * dx + (target.y - a.y) * dy) / lengthSquared));
+          const closest = L.point(a.x + dx * t, a.y + dy * t);
+          const latlngAt = map.containerPointToLatLng(closest);
+          consider(latlngAt, closest.distanceTo(target));
+        }
+      }
+
+      const result = best as { lat: number; lng: number; distance: number } | null;
+      return result ? { lat: result.lat, lng: result.lng } : null;
+    };
+
+    const previewCandidates = (candidates: OpenEndCandidate[]) => {
+      layer.setState({
+        snapCandidates: candidates.map((candidate, index) => ({
+          lat: candidate.lat,
+          lng: candidate.lng,
+          primary: index === 0,
+        })),
+        snap: null,
+      });
     };
 
     const updateCursor = (latlng?: L.LatLng) => {
@@ -168,24 +255,30 @@ export function EditorMap(props: EditorMapProps) {
       layer.setState({ doc: docRef.current });
     };
 
-    const finishDraw = () => {
-      const points = draftRef.current;
+    const resetDrawState = () => {
       draftRef.current = [];
       setDraftActive(false);
+      setAnchorPicker(null);
+      drawAnchorRef.current = null;
+      drawEndAnchorRef.current = null;
       snapRef.current = null;
-      layer.setState({ draftPoints: null, draftMode: null, snap: null });
+      layer.setState({ draftPoints: null, draftMode: null, snap: null, snapCandidates: null });
+    };
+
+    const finishDraw = () => {
+      const points = draftRef.current;
+      const anchor = drawAnchorRef.current;
+      const endAnchor = drawEndAnchorRef.current;
+      resetDrawState();
       if (points.length < 2) {
         if (points.length === 1) propsRef.current.onStatusMessage('至少需要两个点才能生成轨迹');
         return;
       }
-      propsRef.current.onDrawComplete(points.map((point) => ({ ...point })));
+      propsRef.current.onDrawComplete(points.map((point) => ({ ...point })), anchor, endAnchor);
     };
 
     const cancelDraw = () => {
-      draftRef.current = [];
-      setDraftActive(false);
-      snapRef.current = null;
-      layer.setState({ draftPoints: null, draftMode: null, snap: null });
+      resetDrawState();
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -223,7 +316,52 @@ export function EditorMap(props: EditorMapProps) {
       }
       const currentTool = toolRef.current;
       if (currentTool === 'draw') {
+        if (anchorPickerRef.current) return;
+
+        drawEndAnchorRef.current = null;
+        if (drawTargetRef.current === 'current') {
+          const active = activeLayer();
+          if (active?.locked) {
+            propsRef.current.onStatusMessage('该图层已锁定，解锁后才能续画');
+            return;
+          }
+          const candidates = findOpenEndCandidates(event.latlng);
+          const firstPoint = draftRef.current.length === 0;
+          if (isAmbiguousAnchor(candidates)) {
+            const picker = { candidates, mode: firstPoint ? ('start' as const) : ('end' as const) };
+            setAnchorPicker(picker);
+            previewCandidates(candidates);
+            return;
+          }
+
+          const chosen = candidates[0] ?? null;
+          const interior = chosen ? null : findPathPointSnap(event.latlng);
+          const point: TrackPoint = {
+            lat: chosen?.lat ?? interior?.lat ?? event.latlng.lat,
+            lng: chosen?.lng ?? interior?.lng ?? event.latlng.lng,
+            ele: null,
+            time: null,
+          };
+          if (firstPoint) {
+            drawAnchorRef.current = chosen?.anchor ?? null;
+            drawEndAnchorRef.current = null;
+          } else {
+            drawEndAnchorRef.current = chosen?.anchor ?? null;
+          }
+          draftRef.current = [...draftRef.current, point];
+          setDraftActive(true);
+          snapRef.current = null;
+          layer.setState({
+            draftPoints: draftRef.current,
+            draftMode: 'click',
+            snap: null,
+            snapCandidates: null,
+          });
+          return;
+        }
+
         const snapped = findSnap(event.latlng, map.getZoom());
+        drawAnchorRef.current = null;
         const point: TrackPoint = {
           lat: snapped?.lat ?? event.latlng.lat,
           lng: snapped?.lng ?? event.latlng.lng,
@@ -233,7 +371,7 @@ export function EditorMap(props: EditorMapProps) {
         draftRef.current = [...draftRef.current, point];
         setDraftActive(true);
         snapRef.current = null;
-        layer.setState({ draftPoints: draftRef.current, draftMode: 'click', snap: null });
+        layer.setState({ draftPoints: draftRef.current, draftMode: 'click', snap: null, snapCandidates: null });
         return;
       }
       if (currentTool === 'poi') {
@@ -271,9 +409,47 @@ export function EditorMap(props: EditorMapProps) {
       suppressClickRef.current = false;
       const currentTool = toolRef.current;
       if (currentTool === 'freehand') {
-        freehandRef.current = [{ lat: event.latlng.lat, lng: event.latlng.lng, ele: null, time: null }];
+        setAnchorPicker(null);
+        drawEndAnchorRef.current = null;
+        if (drawTargetRef.current === 'current') {
+          const active = activeLayer();
+          if (active?.locked) {
+            propsRef.current.onStatusMessage('该图层已锁定，解锁后才能续画');
+            return;
+          }
+          const candidates = findOpenEndCandidates(event.latlng);
+          if (isAmbiguousAnchor(candidates)) {
+            propsRef.current.onStatusMessage('多个开放端点过近，已取最近；可改用点击连线精确选择');
+          }
+          const chosen = candidates[0] ?? null;
+          drawAnchorRef.current = chosen?.anchor ?? null;
+          const interior = chosen ? null : findPathPointSnap(event.latlng);
+          const start = chosen
+            ? { lat: chosen.lat, lng: chosen.lng, ele: null, time: null }
+            : {
+                lat: interior?.lat ?? event.latlng.lat,
+                lng: interior?.lng ?? event.latlng.lng,
+                ele: null,
+                time: null,
+              };
+          freehandRef.current = [start];
+          map.dragging.disable();
+          layer.setState({ draftPoints: freehandRef.current, draftMode: 'freehand', snapCandidates: null });
+          return;
+        }
+        drawAnchorRef.current = null;
+        drawEndAnchorRef.current = null;
+        const snapped = findSnap(event.latlng, map.getZoom());
+        freehandRef.current = [
+          {
+            lat: snapped?.lat ?? event.latlng.lat,
+            lng: snapped?.lng ?? event.latlng.lng,
+            ele: null,
+            time: null,
+          },
+        ];
         map.dragging.disable();
-        layer.setState({ draftPoints: freehandRef.current, draftMode: 'freehand' });
+        layer.setState({ draftPoints: freehandRef.current, draftMode: 'freehand', snapCandidates: null });
         return;
       }
       if (currentTool !== 'select') return;
@@ -391,10 +567,16 @@ export function EditorMap(props: EditorMapProps) {
         }
         return;
       }
-      if (toolRef.current === 'draw') {
-        const snap = findSnap(event.latlng, map.getZoom());
-        snapRef.current = snap;
-        layer.setState({ snap });
+      if (toolRef.current === 'draw' || toolRef.current === 'freehand') {
+        if (drawTargetRef.current === 'current') {
+          const candidates = findOpenEndCandidates(event.latlng);
+          previewCandidates(candidates);
+          snapRef.current = candidates[0] ? { lat: candidates[0].lat, lng: candidates[0].lng } : null;
+        } else {
+          const snap = findSnap(event.latlng, map.getZoom());
+          snapRef.current = snap;
+          layer.setState({ snap, snapCandidates: null });
+        }
       }
     };
 
@@ -420,9 +602,38 @@ export function EditorMap(props: EditorMapProps) {
         freehandRef.current = null;
         map.dragging.enable();
         const simplified = simplifySegment(raw, 5);
-        layer.setState({ draftPoints: null, draftMode: null });
-        if (simplified.length >= 2) propsRef.current.onDrawComplete(simplified);
-        else propsRef.current.onStatusMessage('手绘轨迹太短，已忽略');
+        if (simplified.length >= 2) {
+          const last = simplified[simplified.length - 1];
+          if (drawTargetRef.current === 'current') {
+            const candidates = findOpenEndCandidates(L.latLng(last.lat, last.lng));
+            const chosen = candidates[0] ?? null;
+            if (chosen) {
+              simplified[simplified.length - 1] = {
+                ...last,
+                lat: chosen.lat,
+                lng: chosen.lng,
+              };
+            } else {
+              const interior = findPathPointSnap(L.latLng(last.lat, last.lng));
+              if (interior) {
+                simplified[simplified.length - 1] = { ...last, lat: interior.lat, lng: interior.lng };
+              }
+            }
+          } else {
+            const snapped = findSnap(L.latLng(last.lat, last.lng), map.getZoom());
+            if (snapped) {
+              simplified[simplified.length - 1] = { ...last, lat: snapped.lat, lng: snapped.lng };
+            }
+          }
+        }
+        const anchor = drawAnchorRef.current;
+        const endAnchor = drawEndAnchorRef.current;
+        resetDrawState();
+        if (simplified.length >= 2) {
+          propsRef.current.onDrawComplete(simplified, anchor, endAnchor);
+        } else {
+          propsRef.current.onStatusMessage('手绘轨迹太短，已忽略');
+        }
         return;
       }
       if (boxRef.current) {
@@ -502,13 +713,43 @@ export function EditorMap(props: EditorMapProps) {
 
   useEffect(() => {
     setDraftActive(false);
+    setAnchorPicker(null);
     draftRef.current = [];
+    drawAnchorRef.current = null;
     freehandRef.current = null;
     boxRef.current = null;
     lassoRef.current = null;
-    canvasRef.current?.setState({ draftPoints: null, draftMode: null, box: null, lassoPoints: null, snap: null });
+    canvasRef.current?.setState({
+      draftPoints: null,
+      draftMode: null,
+      box: null,
+      lassoPoints: null,
+      snap: null,
+      snapCandidates: null,
+    });
     if (map) map.getContainer().style.cursor = tool === 'select' ? '' : 'crosshair';
-  }, [tool, map]);
+  }, [tool, props.drawTarget, map]);
+
+  const chooseAnchor = (candidate: OpenEndCandidate) => {
+    const mode = anchorPicker?.mode ?? 'start';
+    if (mode === 'start') {
+      drawAnchorRef.current = candidate.anchor;
+      draftRef.current = [{ lat: candidate.lat, lng: candidate.lng, ele: null, time: null }];
+    } else {
+      draftRef.current = [
+        ...draftRef.current,
+        { lat: candidate.lat, lng: candidate.lng, ele: null, time: null },
+      ];
+    }
+    setDraftActive(true);
+    setAnchorPicker(null);
+    canvasRef.current?.setState({
+      draftPoints: draftRef.current,
+      draftMode: 'click',
+      snap: null,
+      snapCandidates: null,
+    });
+  };
 
   useEffect(() => {
     canvasRef.current?.setState({ doc, selection });
@@ -531,6 +772,40 @@ export function EditorMap(props: EditorMapProps) {
           props.onMapReady?.(instance);
         }}
       />
+      {anchorPicker ? (
+        <div
+          className="absolute bottom-20 left-1/2 z-[500] w-[min(34rem,calc(100%-2rem))] -translate-x-1/2 rounded-lg border border-amber-500/50 bg-slate-900/95 p-3 text-xs text-slate-200 shadow-xl"
+          data-testid="anchor-picker"
+        >
+          <p className="mb-2">
+            {anchorPicker.mode === 'start'
+              ? '多个开放端点距离过近，请选择续画起点：'
+              : '多个开放端点距离过近，请选择终点锚点：'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {anchorPicker.candidates.map((candidate) => (
+              <button
+                key={`${candidate.anchor.segment}-${candidate.anchor.end}`}
+                type="button"
+                onClick={() => chooseAnchor(candidate)}
+                className="rounded border border-emerald-500/50 px-2 py-1 text-emerald-200 hover:bg-emerald-500/10"
+              >
+                路径 {candidate.anchor.segment + 1} · {candidate.anchor.end === 'start' ? '头部' : '尾部'} · {Math.round(candidate.distance)}px
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setAnchorPicker(null);
+                canvasRef.current?.setState({ snapCandidates: null });
+              }}
+              className="rounded border border-slate-600 px-2 py-1 text-slate-300"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      ) : null}
       {draftActive ? (
         <div className="absolute bottom-6 left-1/2 z-[500] flex -translate-x-1/2 items-center gap-2 rounded-lg border border-emerald-500/40 bg-slate-900/95 px-3 py-2 text-xs text-slate-200 shadow-xl">
           <span>正在绘制：双击或 Enter 完成，Esc 取消</span>
@@ -539,10 +814,14 @@ export function EditorMap(props: EditorMapProps) {
             className="rounded bg-emerald-500 px-2 py-1 font-semibold text-slate-950"
             onClick={() => {
               const points = draftRef.current;
+              const anchor = drawAnchorRef.current;
+              const endAnchor = drawEndAnchorRef.current;
               draftRef.current = [];
+              drawAnchorRef.current = null;
+              drawEndAnchorRef.current = null;
               setDraftActive(false);
-              canvasRef.current?.setState({ draftPoints: null, draftMode: null, snap: null });
-              if (points.length >= 2) props.onDrawComplete(points.map((point) => ({ ...point })));
+              canvasRef.current?.setState({ draftPoints: null, draftMode: null, snap: null, snapCandidates: null });
+              if (points.length >= 2) props.onDrawComplete(points.map((point) => ({ ...point })), anchor, endAnchor);
             }}
           >
             完成
@@ -552,8 +831,9 @@ export function EditorMap(props: EditorMapProps) {
             className="rounded border border-slate-600 px-2 py-1 text-slate-300"
             onClick={() => {
               draftRef.current = [];
+              drawAnchorRef.current = null;
               setDraftActive(false);
-              canvasRef.current?.setState({ draftPoints: null, draftMode: null, snap: null });
+              canvasRef.current?.setState({ draftPoints: null, draftMode: null, snap: null, snapCandidates: null });
             }}
           >
             取消

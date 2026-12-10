@@ -7,6 +7,7 @@ import {
 } from './geo';
 import type {
   CutPoint,
+  DrawAnchor,
   LayerStats,
   Selection,
   Track,
@@ -186,77 +187,243 @@ export function simplifyTrack(track: Track, toleranceMeters: number): Track {
   };
 }
 
-export interface SegmentGap {
-  fromSegment: number;
-  toSegment: number;
-  distanceMeters: number;
+export interface OpenEnd {
+  segment: number;
+  end: 'start' | 'end';
+  point: TrackPoint;
 }
 
-export function joinSegments(track: Track, maxGapMeters: number, force = false): { track: Track; gaps: SegmentGap[] } {
-  const gaps: SegmentGap[] = [];
-  const merged: TrackSegment[] = [];
-  for (const segment of track.segments) {
-    if (segment.length < 2) continue;
-    const previous = merged[merged.length - 1];
-    if (!previous) {
-      merged.push(segment.map((point) => ({ ...point })));
-      continue;
+export interface PathMergeResult {
+  track: Track;
+  merges: number;
+}
+
+export interface DrawnPathResult extends PathMergeResult {
+  closed: boolean;
+}
+
+export interface PathCheckResult {
+  pathCount: number;
+  orphanPointCount: number;
+  independentPathCount: number;
+}
+
+export const PATH_POINT_TOLERANCE_METERS = 1;
+
+function sameCoordinate(a: TrackPoint, b: TrackPoint): boolean {
+  return distanceMeters(a, b) <= PATH_POINT_TOLERANCE_METERS;
+}
+
+/** A path whose first and last points coincide has no head/tail for continuation. */
+export function isClosedSegment(segment: TrackSegment): boolean {
+  return segment.length >= 2 && sameCoordinate(segment[0], segment[segment.length - 1]);
+}
+
+export function trackOpenEnds(track: Track): OpenEnd[] {
+  const ends: OpenEnd[] = [];
+  track.segments.forEach((segment, index) => {
+    if (segment.length === 0 || isClosedSegment(segment)) return;
+    ends.push({ segment: index, end: 'start', point: segment[0] });
+    if (segment.length > 1) {
+      ends.push({ segment: index, end: 'end', point: segment[segment.length - 1] });
     }
-    const gap = distanceMeters(previous[previous.length - 1], segment[0]);
-    if (gap <= maxGapMeters || force) {
-      previous.push(...segment.map((point) => ({ ...point })));
-      gaps.push({ fromSegment: merged.length - 1, toSegment: merged.length - 1, distanceMeters: gap });
-    } else {
-      gaps.push({ fromSegment: merged.length - 1, toSegment: merged.length, distanceMeters: gap });
-      merged.push(segment.map((point) => ({ ...point })));
-    }
-  }
-  return { track: { segments: merged }, gaps };
+  });
+  return ends;
 }
 
-export function calculateGaps(track: Track): SegmentGap[] {
-  const gaps: SegmentGap[] = [];
-  for (let index = 1; index < track.segments.length; index += 1) {
-    const previous = track.segments[index - 1];
-    const current = track.segments[index];
-    if (previous.length === 0 || current.length === 0) continue;
-    gaps.push({
-      fromSegment: index - 1,
-      toSegment: index,
-      distanceMeters: distanceMeters(previous[previous.length - 1], current[0]),
-    });
-  }
-  return gaps;
-}
-
-export function appendPoints(track: Track, points: TrackPoint[], at: 'start' | 'end'): Track {
-  if (points.length === 0) return cloneTrack(track);
+/** Continue an existing path from one of its ends, de-duplicating the anchor point. */
+export function continueFromAnchor(
+  track: Track,
+  points: TrackPoint[],
+  anchor: Pick<DrawAnchor, 'segment' | 'end'>,
+): Track {
   const next = cloneTrack(track);
-  if (next.segments.length === 0) {
-    next.segments.push(points.map((point) => ({ ...point })));
-    return next;
+  if (points.length < 2) return next;
+  const segment = next.segments[anchor.segment];
+  if (!segment || segment.length === 0) return next;
+
+  const anchorPoint = anchor.end === 'start' ? segment[0] : segment[segment.length - 1];
+  const draft = points.map((point) => ({ ...point }));
+  if (sameCoordinate(draft[0], anchorPoint)) draft.shift();
+  if (draft.length === 0) return next;
+
+  if (anchor.end === 'end') {
+    segment.push(...draft);
+  } else {
+    segment.unshift(...draft.reverse());
   }
-  if (at === 'end') {
-    const last = next.segments[next.segments.length - 1];
-    last.push(...points.map((point) => ({ ...point })));
-    return next;
-  }
-  const first = next.segments[0];
-  first.unshift(...[...points].reverse().map((point) => ({ ...point })));
   return next;
 }
 
-export function appendSegments(track: Track, segments: TrackSegment[], at: 'start' | 'end'): Track {
-  const valid = segments.filter((segment) => segment.length >= 2);
-  if (valid.length === 0) return cloneTrack(track);
-  if (at === 'end') {
-    let result = cloneTrack(track);
-    for (const segment of valid) result = appendPoints(result, segment, 'end');
-    return result;
+/** Add a disconnected new path to the current layer. */
+export function appendNewSegment(track: Track, points: TrackPoint[]): Track {
+  const next = cloneTrack(track);
+  if (points.length >= 2) next.segments.push(points.map((point) => ({ ...point })));
+  return next;
+}
+
+function mergePathPair(
+  base: TrackSegment,
+  other: TrackSegment,
+  baseSide: 'start' | 'end',
+  otherSide: 'start' | 'end',
+): TrackSegment {
+  if (baseSide === 'end') {
+    const tail = otherSide === 'start' ? other : [...other].reverse();
+    return [...base, ...tail.slice(1)];
   }
-  let result = cloneTrack(track);
-  for (const segment of [...valid].reverse()) result = appendPoints(result, segment, 'start');
-  return result;
+  const head = otherSide === 'start' ? [...other].reverse() : other;
+  return [...head, ...base.slice(1)];
+}
+
+/** Merge every pair of open paths whose endpoints touch. Interior attachments stay separate. */
+export function mergeCoincidentPaths(track: Track, toleranceMeters = PATH_POINT_TOLERANCE_METERS): PathMergeResult {
+  const next = cloneTrack(track);
+  let merges = 0;
+  let changed = true;
+  const touches = (a: TrackPoint, b: TrackPoint) => distanceMeters(a, b) <= toleranceMeters;
+
+  while (changed) {
+    changed = false;
+    outer: for (let index = 0; index < next.segments.length; index += 1) {
+      const base = next.segments[index];
+      if (base.length < 2 || isClosedSegment(base)) continue;
+      for (let otherIndex = index + 1; otherIndex < next.segments.length; otherIndex += 1) {
+        const other = next.segments[otherIndex];
+        if (other.length < 2 || isClosedSegment(other)) continue;
+
+        const baseHead = base[0];
+        const baseTail = base[base.length - 1];
+        const otherHead = other[0];
+        const otherTail = other[other.length - 1];
+        let merged: TrackSegment | null = null;
+        if (touches(baseTail, otherHead)) merged = mergePathPair(base, other, 'end', 'start');
+        else if (touches(baseTail, otherTail)) merged = mergePathPair(base, other, 'end', 'end');
+        else if (touches(baseHead, otherHead)) merged = mergePathPair(base, other, 'start', 'start');
+        else if (touches(baseHead, otherTail)) merged = mergePathPair(base, other, 'start', 'end');
+
+        if (merged) {
+          next.segments[index] = merged;
+          next.segments.splice(otherIndex, 1);
+          merges += 1;
+          changed = true;
+          break outer;
+        }
+      }
+    }
+  }
+  return { track: next, merges };
+}
+
+/** Apply a drawn path, extending a head/tail anchor or adding a new path, then merge the clicked end anchor. */
+export function applyDrawnPath(
+  track: Track,
+  points: TrackPoint[],
+  anchor: Pick<DrawAnchor, 'segment' | 'end'> | null,
+  endAnchor: Pick<DrawAnchor, 'segment' | 'end'> | null = null,
+): DrawnPathResult {
+  let next = cloneTrack(track);
+  let pathIndex: number;
+  if (anchor) {
+    next = continueFromAnchor(next, points, anchor);
+    pathIndex = anchor.segment;
+  } else {
+    next = appendNewSegment(next, points);
+    pathIndex = next.segments.length - 1;
+  }
+
+  let closed = next.segments[pathIndex] ? isClosedSegment(next.segments[pathIndex]) : false;
+  let merges = 0;
+  if (endAnchor && endAnchor.segment !== pathIndex) {
+    const base = next.segments[pathIndex];
+    const other = next.segments[endAnchor.segment];
+    if (base && other && base.length >= 2 && other.length >= 2 && !isClosedSegment(base) && !isClosedSegment(other)) {
+      const baseSide: 'start' | 'end' = anchor ? (anchor.end === 'end' ? 'end' : 'start') : 'end';
+      const merged = mergePathPair(base, other, baseSide, endAnchor.end);
+      next.segments[pathIndex] = merged;
+      next.segments.splice(endAnchor.segment, 1);
+      if (endAnchor.segment < pathIndex) pathIndex -= 1;
+      merges = 1;
+      closed = isClosedSegment(merged);
+    }
+  }
+
+  return { track: next, merges, closed };
+}
+
+/** Paste a whole path and merge it with any path endpoints it touches; never insert straight lines. */
+export function mergePastedPath(track: Track, points: TrackPoint[]): PathMergeResult {
+  const next = appendNewSegment(track, points);
+  let pathIndex = next.segments.length - 1;
+  if (pathIndex < 0 || next.segments[pathIndex].length < 2) return { track: next, merges: 0 };
+
+  let merges = 0;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const path = next.segments[pathIndex];
+    if (!path || path.length < 2 || isClosedSegment(path)) break;
+    for (let otherIndex = 0; otherIndex < next.segments.length; otherIndex += 1) {
+      if (otherIndex === pathIndex) continue;
+      const other = next.segments[otherIndex];
+      if (other.length < 2 || isClosedSegment(other)) continue;
+      const head = path[0];
+      const tail = path[path.length - 1];
+      const otherHead = other[0];
+      const otherTail = other[other.length - 1];
+      let merged: TrackSegment | null = null;
+      if (distanceMeters(head, otherHead) <= PATH_POINT_TOLERANCE_METERS) {
+        merged = mergePathPair(path, other, 'start', 'start');
+      } else if (distanceMeters(head, otherTail) <= PATH_POINT_TOLERANCE_METERS) {
+        merged = mergePathPair(path, other, 'start', 'end');
+      } else if (distanceMeters(tail, otherHead) <= PATH_POINT_TOLERANCE_METERS) {
+        merged = mergePathPair(path, other, 'end', 'start');
+      } else if (distanceMeters(tail, otherTail) <= PATH_POINT_TOLERANCE_METERS) {
+        merged = mergePathPair(path, other, 'end', 'end');
+      }
+      if (merged) {
+        next.segments[pathIndex] = merged;
+        next.segments.splice(otherIndex, 1);
+        if (otherIndex < pathIndex) pathIndex -= 1;
+        merges += 1;
+        changed = true;
+        break;
+      }
+    }
+  }
+  return { track: next, merges };
+}
+
+/** Check the layer's path structure for the explicit check button and export warnings. */
+export function checkPaths(track: Track): PathCheckResult {
+  const paths = track.segments.filter((segment) => segment.length >= 2);
+  const orphanPointCount = track.segments.reduce(
+    (total, segment) => total + (segment.length === 1 ? 1 : 0),
+    0,
+  );
+
+  let independentPathCount = 0;
+  if (paths.length > 1) {
+    for (let index = 0; index < paths.length; index += 1) {
+      const current = paths[index];
+      const head = current[0];
+      const tail = current[current.length - 1];
+      const touchesAnother = paths.some((other, otherIndex) => {
+        if (otherIndex === index) return false;
+        const otherHead = other[0];
+        const otherTail = other[other.length - 1];
+        return (
+          distanceMeters(head, otherHead) <= PATH_POINT_TOLERANCE_METERS ||
+          distanceMeters(head, otherTail) <= PATH_POINT_TOLERANCE_METERS ||
+          distanceMeters(tail, otherHead) <= PATH_POINT_TOLERANCE_METERS ||
+          distanceMeters(tail, otherTail) <= PATH_POINT_TOLERANCE_METERS
+        );
+      });
+      if (!touchesAnother) independentPathCount += 1;
+    }
+  }
+
+  return { pathCount: paths.length, orphanPointCount, independentPathCount };
 }
 
 export function extractSegmentRange(segment: TrackSegment, from: CutPoint, to: CutPoint): TrackSegment {
