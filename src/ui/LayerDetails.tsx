@@ -165,8 +165,9 @@ export function LayerDetails(props: LayerDetailsProps) {
                       </button>
                       <button
                         type="button"
-                        className="text-slate-400 hover:text-emerald-300"
+                        className="text-slate-400 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
                         title="编辑标注点"
+                        disabled={locked}
                         onClick={() => props.onEditPoi(poi)}
                       >
                         ✎

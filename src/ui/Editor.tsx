@@ -581,7 +581,12 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
             onEditPoi={(layerId, poiId) => {
               const layer = doc.layers.find((item) => item.id === layerId);
               const poi = layer?.pois.find((item) => item.id === poiId);
-              if (poi && layer) setPoiDialog({ mode: 'edit', poi });
+              if (!poi || !layer) return;
+              if (layer.locked) {
+                notify('该图层已锁定，解锁后才能编辑标注点');
+                return;
+              }
+              setPoiDialog({ mode: 'edit', poi });
             }}
             onMoveVertex={(layerId, vertex, lat, lng) => {
               guard(() => {
