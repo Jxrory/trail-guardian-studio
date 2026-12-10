@@ -70,58 +70,109 @@ export function MapView({
       });
     };
 
+    // Only surface "loading" after a short grace period. Leaflet emits
+    // `loading` for every batch of tiles, so setting it immediately would flip
+    // the status back to "loading" for the whole time the map is populating,
+    // even after the first rows have already painted.
+    let satelliteLoadingTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSatelliteLoading = () => {
+      if (satelliteLoadingTimer) return;
+      satelliteLoadingTimer = setTimeout(() => {
+        satelliteLoadingTimer = null;
+        satelliteState.current = 'loading';
+        emitStatus();
+      }, 350);
+    };
+    const clearSatelliteLoading = () => {
+      if (!satelliteLoadingTimer) return;
+      clearTimeout(satelliteLoadingTimer);
+      satelliteLoadingTimer = null;
+    };
+
     const satellite = new CachedTileLayer(SATELLITE_URL, {
       maxZoom: MAX_SATELLITE_ZOOM,
       maxNativeZoom: MAX_SATELLITE_ZOOM,
       attribution: ESRI_ATTRIBUTION,
-      keepBuffer: 3,
+      keepBuffer: 0,
+      updateWhenIdle: true,
     });
-    satellite.on('loading', () => {
-      satelliteState.current = 'loading';
-      emitStatus();
-    });
+    satellite.on('loading', scheduleSatelliteLoading);
     satellite.on('tileload', () => {
+      clearSatelliteLoading();
       if (satelliteState.current !== 'ready') {
         satelliteState.current = 'ready';
         emitStatus();
       }
     });
     satellite.on('tileerror', () => {
-      if (satelliteState.current === 'loading') {
+      clearSatelliteLoading();
+      if (satelliteState.current !== 'ready') {
         satelliteState.current = 'error';
         emitStatus();
       }
     });
+
+    let labelsLoadingTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleLabelsLoading = () => {
+      if (labelsLoadingTimer) return;
+      labelsLoadingTimer = setTimeout(() => {
+        labelsLoadingTimer = null;
+        labelsState.current = 'loading';
+        emitStatus();
+      }, 350);
+    };
+    const clearLabelsLoading = () => {
+      if (!labelsLoadingTimer) return;
+      clearTimeout(labelsLoadingTimer);
+      labelsLoadingTimer = null;
+    };
 
     const labels = new CachedTileLayer(LABELS_URL, {
       maxZoom: MAX_SATELLITE_ZOOM,
       maxNativeZoom: MAX_SATELLITE_ZOOM,
       attribution: '',
       opacity: 0.92,
-      keepBuffer: 3,
+      keepBuffer: 0,
+      updateWhenIdle: true,
     });
-    labels.on('loading', () => {
-      labelsState.current = 'loading';
-      emitStatus();
-    });
+    labels.on('loading', scheduleLabelsLoading);
     labels.on('tileload', () => {
+      clearLabelsLoading();
       if (labelsState.current !== 'ready') {
         labelsState.current = 'ready';
         emitStatus();
       }
     });
     labels.on('tileerror', () => {
-      if (labelsState.current === 'loading') {
+      clearLabelsLoading();
+      if (labelsState.current !== 'ready') {
         labelsState.current = 'error';
         emitStatus();
       }
     });
 
+    let contourLoadingTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearContourLoading = () => {
+      if (!contourLoadingTimer) return;
+      clearTimeout(contourLoadingTimer);
+      contourLoadingTimer = null;
+    };
     const contours = new ContourTileLayer({
       opacity: contourOpacityRef.current,
       onStatusChange: (status) => {
+        if (status === 'loading') {
+          if (contourLoadingTimer) return;
+          contourLoadingTimer = setTimeout(() => {
+            contourLoadingTimer = null;
+            contourStateRef.current = 'loading';
+            setContourState('loading');
+            emitStatus();
+          }, 350);
+          return;
+        }
+        clearContourLoading();
         contourStateRef.current = status;
-        setContourState(contourStateRef.current);
+        setContourState(status);
         emitStatus();
       },
     });
@@ -151,6 +202,9 @@ export function MapView({
     observer.observe(containerRef.current);
 
     return () => {
+      clearSatelliteLoading();
+      clearLabelsLoading();
+      clearContourLoading();
       observer.disconnect();
       map.remove();
       mapRef.current = null;

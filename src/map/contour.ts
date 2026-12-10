@@ -9,6 +9,8 @@ const MAJOR_CONTOUR_COLOR = '#FBBF24';
 const CONTOUR_SHADOW_COLOR = 'rgba(15, 23, 42, 0.62)';
 const DEFAULT_ATTRIBUTION = 'Elevation tiles &copy; Mapzen / AWS Open Data';
 const NETWORK_TIMEOUT_MS = 25_000;
+const MAX_TILE_ATTEMPTS = 2;
+const TILE_RETRY_DELAY_MS = 800;
 
 export const TERRARIUM_URL =
   'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
@@ -36,6 +38,11 @@ interface LabelCandidate {
 }
 
 type DecodedImage = ImageBitmap | HTMLImageElement;
+
+interface ContourTileCanvas extends HTMLCanvasElement {
+  _trailAbortController?: AbortController;
+  _trailUnloaded?: boolean;
+}
 
 /** Choose the contour interval shown by the layer at a given map zoom. */
 export function contourIntervalForZoom(zoom: number): number {
@@ -268,13 +275,16 @@ function drawElevationContours(
   }
 }
 
-async function terrainTileBlob(url: string): Promise<Blob> {
+async function terrainTileBlob(url: string, signal: AbortSignal): Promise<Blob> {
+  if (signal.aborted) throw new DOMException('Tile unloaded', 'AbortError');
+
   const cachedBlob = await getCachedTile(url);
   if (cachedBlob) return cachedBlob;
+  if (signal.aborted) throw new DOMException('Tile unloaded', 'AbortError');
 
   const response = await fetch(url, {
     mode: 'cors',
-    signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
+    signal,
   });
   if (!response.ok) throw new Error(`Terrain tile HTTP ${response.status}`);
 
@@ -315,46 +325,80 @@ export class ContourTileLayer extends L.TileLayer {
       attribution: options.attribution ?? DEFAULT_ATTRIBUTION,
       noWrap: true,
       opacity: options.opacity ?? 0.72,
+      keepBuffer: 0,
+      updateWhenIdle: true,
     });
     this.onStatusChange = options.onStatusChange;
+
+    this.on('tileunload', (event: L.TileEvent) => {
+      const canvas = event.tile as unknown as ContourTileCanvas;
+      canvas._trailUnloaded = true;
+      canvas._trailAbortController?.abort();
+    });
   }
 
   protected override createTile(coords: L.Coords, done: L.DoneCallback): HTMLElement {
-    const canvas = document.createElement('canvas');
+    const canvas = document.createElement('canvas') as ContourTileCanvas;
     canvas.width = TILE_SIZE;
     canvas.height = TILE_SIZE;
 
+    const url = this.getTileUrl(coords);
+    let attempts = 0;
+
     const renderTile = async (): Promise<void> => {
+      attempts += 1;
       this.onStatusChange?.('loading');
 
-      const url = this.getTileUrl(coords);
-      const blob = await terrainTileBlob(url);
-      const bitmap = await decodeTerrainTile(blob);
-      const context = canvas.getContext('2d', { willReadFrequently: true });
-      if (!context) throw new Error('Terrain canvas 2D context unavailable');
+      const controller = new AbortController();
+      canvas._trailAbortController = controller;
+      let timedOut = false;
+      const timeout = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, NETWORK_TIMEOUT_MS);
 
       try {
-        context.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
-        context.drawImage(bitmap, 0, 0, TILE_SIZE, TILE_SIZE);
+        const blob = await terrainTileBlob(url, controller.signal);
+        if (canvas._trailUnloaded) return;
+        const bitmap = await decodeTerrainTile(blob);
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context) throw new Error('Terrain canvas 2D context unavailable');
 
-        const imageData = context.getImageData(0, 0, TILE_SIZE, TILE_SIZE);
-        context.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
-        const currentZoom = this._map ? this._map.getZoom() : coords.z;
-        drawElevationContours(context, imageData, coords.z, currentZoom);
+        try {
+          context.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+          context.drawImage(bitmap, 0, 0, TILE_SIZE, TILE_SIZE);
+
+          const imageData = context.getImageData(0, 0, TILE_SIZE, TILE_SIZE);
+          context.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+          const currentZoom = this._map ? this._map.getZoom() : coords.z;
+          drawElevationContours(context, imageData, coords.z, currentZoom);
+        } finally {
+          if ('close' in bitmap && typeof bitmap.close === 'function') {
+            bitmap.close();
+          }
+        }
+
+        done(undefined, canvas);
+        this.onStatusChange?.('ready');
+      } catch (error: unknown) {
+        if (canvas._trailUnloaded) return;
+        if (timedOut && attempts < MAX_TILE_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, TILE_RETRY_DELAY_MS));
+          if (canvas._trailUnloaded) return;
+          await renderTile();
+          return;
+        }
+        done(error instanceof Error ? error : new Error(String(error)), canvas);
+        this.onStatusChange?.('error');
       } finally {
-        if ('close' in bitmap && typeof bitmap.close === 'function') {
-          bitmap.close();
+        clearTimeout(timeout);
+        if (canvas._trailAbortController === controller) {
+          canvas._trailAbortController = undefined;
         }
       }
-
-      done(undefined, canvas);
-      this.onStatusChange?.('ready');
     };
 
-    renderTile().catch((error: unknown) => {
-      done(error instanceof Error ? error : new Error(String(error)), canvas);
-      this.onStatusChange?.('error');
-    });
+    void renderTile();
 
     return canvas;
   }
