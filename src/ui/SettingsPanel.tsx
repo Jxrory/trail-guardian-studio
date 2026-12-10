@@ -128,9 +128,9 @@ export function SettingsPanel({
           aria-label="等高线不透明度"
           data-testid="contour-opacity"
           onChange={(event) => onChange({ contourOpacity: Number(event.target.value) / 100 })}
-          className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-slate-700 accent-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+          className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-slate-700 accent-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
         />
-        <span className="w-9 text-right text-[11px] text-slate-400">
+        <span className="w-9 shrink-0 text-right text-[11px] text-slate-400">
           {Math.round(contourOpacity * 100)}%
         </span>
       </div>

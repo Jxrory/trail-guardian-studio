@@ -33,7 +33,8 @@ export function LayerPanel(props: LayerPanelProps) {
         <h2 className="text-xs font-semibold uppercase tracking-widest text-slate-400">图层</h2>
         <span className="text-[11px] text-slate-500">{props.doc.layers.length}</span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+      <div data-testid="layer-list"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin">
         {props.doc.layers.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
             <div className="text-2xl opacity-40">▦</div>
@@ -150,7 +151,7 @@ export function LayerPanel(props: LayerPanelProps) {
                     </IconButton>
                   </div>
                 </div>
-                <div className="mt-1 flex items-center gap-2 pl-14" onClick={(event) => event.stopPropagation()}>
+                <div className="mt-1 flex min-w-0 items-center gap-2 pl-14" onClick={(event) => event.stopPropagation()}>
                   <input
                     type="range"
                     min={10}
@@ -159,9 +160,9 @@ export function LayerPanel(props: LayerPanelProps) {
                     value={Math.round(layer.opacity * 100)}
                     aria-label="图层不透明度"
                     onChange={(event) => props.onOpacity(layer.id, Number(event.target.value) / 100)}
-                    className="h-1 flex-1 cursor-pointer appearance-none rounded-full bg-slate-700 accent-emerald-500"
+                    className="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-slate-700 accent-emerald-500"
                   />
-                  <span className="w-8 text-right text-[10px] text-slate-500">{Math.round(layer.opacity * 100)}%</span>
+                  <span className="w-8 shrink-0 text-right text-[10px] text-slate-500">{Math.round(layer.opacity * 100)}%</span>
                 </div>
               </div>
             );
