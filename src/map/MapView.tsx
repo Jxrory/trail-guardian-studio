@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import type { DependencyStatus } from '../domain/types';
 import { CachedTileLayer } from './cachedTileLayer';
-import { ContourTileLayer } from './contour';
+import { ContourCanvasLayer } from './contour';
 import {
   ESRI_ATTRIBUTION,
   LABELS_URL,
@@ -39,7 +39,7 @@ export function MapView({
   const mapRef = useRef<L.Map | null>(null);
   const satelliteRef = useRef<CachedTileLayer | null>(null);
   const labelsRef = useRef<CachedTileLayer | null>(null);
-  const contourRef = useRef<ContourTileLayer | null>(null);
+  const contourRef = useRef<ContourCanvasLayer | null>(null);
   const satelliteState = useRef<TileState>('loading');
   const labelsState = useRef<TileState>('loading');
   const [contourState, setContourState] = useState<TileState>('loading');
@@ -157,7 +157,7 @@ export function MapView({
       clearTimeout(contourLoadingTimer);
       contourLoadingTimer = null;
     };
-    const contours = new ContourTileLayer({
+    const contours = new ContourCanvasLayer({
       opacity: contourOpacityRef.current,
       onStatusChange: (status) => {
         if (status === 'loading') {

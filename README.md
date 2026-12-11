@@ -65,5 +65,5 @@ src/
 
 ## 参考项目
 
-- `../trail-guardian-web`：已废弃的记录型 Web/PWA 1.0.0。等高线 Canvas、Esri 瓦片配置、瓦片缓存与 GPX 方言从该项目移植。
+- `../trail-guardian-web`：已废弃的记录型 Web/PWA 1.0.0。Esri 瓦片配置、瓦片缓存与 GPX 方言从该项目移植；等高线算法已重写为屏幕空间矢量层（见 ADR 0008）。
 - `../trail-guardian-android`：Android 端基线；GPX 方言、WGS84 基准与标注点类型以它为准。

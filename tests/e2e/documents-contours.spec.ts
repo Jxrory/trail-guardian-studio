@@ -57,3 +57,37 @@ test('toggles contours and adjusts opacity', async ({ page }) => {
   await opacity.fill('40');
   await expect(page.getByText('40%')).toBeVisible();
 });
+
+test('renders contours as a full-resolution screen-space overlay', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '+ 新建文档' }).click();
+  const panel = page.getByTestId('settings-panel');
+  if ((await panel.getByTestId('toggle-satellite').getAttribute('aria-checked')) === 'true') {
+    await panel.getByTestId('toggle-satellite').click();
+  }
+  if ((await panel.getByTestId('toggle-labels').getAttribute('aria-checked')) === 'true') {
+    await panel.getByTestId('toggle-labels').click();
+  }
+
+  const overlay = page.locator('img.contour-overlay');
+  await expect(overlay).toBeVisible();
+  await expect
+    .poll(async () => overlay.evaluate((image) => (image as HTMLImageElement).naturalWidth), { timeout: 20_000 })
+    .toBeGreaterThan(200);
+
+  for (let index = 0; index < 5; index += 1) {
+    await page.locator('.leaflet-control-zoom-in').click();
+    await page.waitForTimeout(350);
+  }
+  await expect(page.getByText(/缩放 18\.0/)).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        overlay.evaluate((image) => {
+          const img = image as HTMLImageElement;
+          return img.naturalWidth >= img.clientWidth && img.naturalWidth > 200;
+        }),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+});

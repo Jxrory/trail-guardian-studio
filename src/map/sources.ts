@@ -5,4 +5,3 @@ export const LABELS_URL =
 export const ESRI_ATTRIBUTION = 'Tiles © Esri';
 export const TERRAIN_ATTRIBUTION = 'Elevation tiles © Mapzen / AWS Open Data';
 export const MAX_SATELLITE_ZOOM = 19;
-export const MAX_CONTOUR_ZOOM = 18;

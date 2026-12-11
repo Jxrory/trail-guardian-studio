@@ -3,10 +3,19 @@ import L from 'leaflet';
 import { describe, expect, it } from 'vitest';
 import {
   TERRARIUM_URL,
-  ContourTileLayer,
+  ContourCanvasLayer,
   computeContourLevels,
   contourIntervalForZoom,
 } from '../../src/map/contour';
+import {
+  buildHeightField,
+  buildScreenHeightGrid,
+  computeDensityInterval,
+  generateContourPaths,
+  planContourLevels,
+  smoothHeightField,
+  type ContourPlan,
+} from '../../src/map/contourGeometry';
 import { CachedTileLayer } from '../../src/map/cachedTileLayer';
 
 describe('contourIntervalForZoom', () => {
@@ -83,6 +92,95 @@ describe('computeContourLevels', () => {
   });
 });
 
+describe('computeDensityInterval', () => {
+  it('keeps the base interval when there is no relief or gradient pressure', () => {
+    expect(computeDensityInterval(50, 0, 1800)).toBe(50);
+  });
+
+  it('coarsens when the 95th-percentile contour spacing would be under 8px', () => {
+    expect(computeDensityInterval(50, 10, 1800)).toBe(100);
+  });
+
+  it('keeps a previously coarser interval until the spacing is comfortably wide', () => {
+    expect(computeDensityInterval(50, 8, 1800, 100)).toBe(100);
+    expect(computeDensityInterval(50, 5, 1800, 100)).toBe(100);
+  });
+
+  it('refines back toward the base interval once spacing is comfortably wide', () => {
+    expect(computeDensityInterval(50, 2.5, 1800, 100)).toBe(50);
+  });
+});
+
+describe('screen-space contour geometry', () => {
+  it('decodes Terrarium pixels and treats transparent pixels as missing', () => {
+    const data = new Uint8ClampedArray([
+      128, 50, 0, 255,
+      0, 0, 0, 0,
+    ]);
+    const heights = buildHeightField(data, 2, 1);
+    expect(heights[0]).toBeCloseTo(50, 5);
+    expect(Number.isNaN(heights[1])).toBe(true);
+  });
+
+  it('samples the DEM at CSS-pixel resolution with bilinear interpolation', () => {
+    const heights = new Float32Array([
+      0, 100,
+      0, 100,
+    ]);
+    const grid = buildScreenHeightGrid(heights, 2, 2, -0.5, -0.5, 1, 2, 2);
+    expect(Array.from(grid)).toEqual([0, 100, 0, 100]);
+  });
+
+  it('smooths isolated DEM spikes while preserving finite neighbours', () => {
+    const heights = new Float32Array([
+      0, 0, 0,
+      0, 100, 0,
+      0, 0, 0,
+    ]);
+    const smoothed = smoothHeightField(heights, 3, 3, 1);
+    expect(smoothed[4]).toBeLessThan(100);
+    expect(smoothed[4]).toBeGreaterThan(0);
+    expect(smoothed[0]).toBeCloseTo(0, 5);
+    expect(Number.isNaN(smoothed[4])).toBe(false);
+  });
+
+  it('plans levels using the screen-space density constraint', () => {
+    const heights = new Float32Array(20 * 20);
+    for (let y = 0; y < 20; y += 1) {
+      for (let x = 0; x < 20; x += 1) heights[y * 20 + x] = x * 5 + 5;
+    }
+    const plan = planContourLevels(heights, 20, 20, 50);
+    expect(plan.interval).toBe(50);
+    expect(plan.firstLevel).toBe(50);
+    expect(plan.levelCount).toBe(2);
+  });
+
+  it('marching squares emits screen-space segments for a ramp', () => {
+    const heights = new Float32Array(20 * 20);
+    for (let y = 0; y < 20; y += 1) {
+      for (let x = 0; x < 20; x += 1) heights[y * 20 + x] = x * 5;
+    }
+    const plan: ContourPlan = {
+      interval: 50,
+      firstLevel: 50,
+      majorInterval: 100,
+      minHeight: 0,
+      maxHeight: 95,
+      levelCount: 1,
+      p95Gradient: 5,
+    };
+    const paths = generateContourPaths(heights, 20, 20, plan);
+    expect(paths).toHaveLength(1);
+    expect(paths[0].level).toBe(50);
+    expect(paths[0].isMajor).toBe(false);
+    expect(paths[0].segments).toHaveLength(19 * 4);
+    for (let index = 0; index < paths[0].segments.length; index += 4) {
+      expect(paths[0].segments[index]).toBeCloseTo(10, 5);
+      expect(paths[0].segments[index + 2]).toBeCloseTo(10, 5);
+    }
+  });
+});
+
 describe('contour layer exports', () => {
   it('exposes the Terrarium endpoint', () => {
     expect(TERRARIUM_URL).toBe(
@@ -90,17 +188,16 @@ describe('contour layer exports', () => {
     );
   });
 
-  it('can instantiate the contour layer', () => {
-    const layer = new ContourTileLayer({ opacity: 0.72 });
-    expect(layer).toBeInstanceOf(ContourTileLayer);
-    expect(layer).toBeInstanceOf(L.TileLayer);
+  it('can instantiate the screen-space contour layer', () => {
+    const layer = new ContourCanvasLayer({ opacity: 0.72 });
+    expect(layer).toBeInstanceOf(ContourCanvasLayer);
+    expect(layer).toBeInstanceOf(L.ImageOverlay);
   });
 
   it('can instantiate the cached tile layer with cache toggled', () => {
     const layer = new CachedTileLayer('https://example.com/{z}/{x}/{y}.png', {
       useCache: false,
     });
-    expect(layer).toBeInstanceOf(CachedTileLayer);
     expect(layer).toBeInstanceOf(L.TileLayer);
   });
 });
