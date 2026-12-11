@@ -17,6 +17,7 @@ interface ToolbarProps {
 
 const TOOLS: Array<{ id: EditorTool; label: string; key: string; icon: string }> = [
   { id: 'select', label: '选择 / 编辑', key: 'V', icon: '➤' },
+  { id: 'insert', label: '加点', key: 'I', icon: '＋' },
   { id: 'draw', label: '点击连线', key: 'D', icon: '⌁' },
   { id: 'freehand', label: '自由手绘', key: 'F', icon: '✎' },
   { id: 'poi', label: '标注点', key: 'P', icon: '◉' },

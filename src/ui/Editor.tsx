@@ -54,6 +54,7 @@ import {
   reverseTrack,
   selectionFromRange,
   splitTrack,
+  subdivideLongSegments,
   simplifyTrack,
 } from '../domain/track';
 import { trackDistanceMeters } from '../domain/geo';
@@ -109,6 +110,8 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
   const [exportLayerIds, setExportLayerIds] = useState<string[] | null>(null);
   const [simplifyOpen, setSimplifyOpen] = useState(false);
   const [simplifyTolerance, setSimplifyTolerance] = useState(5);
+  const [subdivideOpen, setSubdivideOpen] = useState(false);
+  const [subdivideSpacing, setSubdivideSpacing] = useState(50);
   const [pathCheck, setPathCheck] = useState<PathCheckResult | null>(null);
   const [map, setMap] = useState<L.Map | null>(null);
   const [status, setStatus] = useState<DependencyStatus>({ satellite: 'loading', labels: 'loading', contours: 'loading' });
@@ -130,6 +133,12 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
       distance: trackDistanceMeters(simplified.segments),
     };
   }, [active, simplifyTolerance]);
+
+  const subdividePreview = useMemo(() => {
+    if (!active) return null;
+    const result = subdivideLongSegments(active.track, subdivideSpacing);
+    return { inserted: result.inserted, points: allPoints(result.track).length };
+  }, [active, subdivideSpacing]);
 
   useEffect(() => {
     setNameDraft(doc?.name ?? '');
@@ -361,6 +370,22 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     });
   };
 
+  const subdivide = () => {
+    if (!active) return;
+    guard(() => {
+      let inserted = 0;
+      commit((current) =>
+        updateLayerTrack(current, active.id, (track) => {
+          const result = subdivideLongSegments(track, subdivideSpacing);
+          inserted = result.inserted;
+          return result.track;
+        }),
+      );
+      setSubdivideOpen(false);
+      notify(inserted > 0 ? `已细分长线段：新增 ${inserted} 个轨迹点` : '没有超过间距的线段，未做改动');
+    });
+  };
+
   const correct = (correction: Correction) => {
     if (!active || correction === 'none') return;
     guard(() => {
@@ -476,6 +501,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
       if (!mod && !event.altKey) {
         const key = event.key.toLowerCase();
         if (key === 'v') actionsRef.current.setTool('select');
+        if (key === 'i') actionsRef.current.setTool('insert');
         if (key === 'd') actionsRef.current.setTool('draw');
         if (key === 'f') actionsRef.current.setTool('freehand');
         if (key === 'p') actionsRef.current.setTool('poi');
@@ -662,11 +688,10 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
             onMovePoi={(layerId, poiId, lat, lng) => {
               guard(() => commit((current) => updatePoi(current, layerId, poiId, { lat, lng })));
             }}
-            onInsertVertexAt={(segment, index, fraction) => {
-              if (!active) return;
+            onInsertVertexAt={(layerId, segment, index, fraction) => {
               guard(() => {
                 commit((current) =>
-                  updateLayerTrack(current, active.id, (track) => {
+                  updateLayerTrack(current, layerId, (track) => {
                     const inserted = insertPointAtFraction(track, segment, index, fraction);
                     return inserted ?? track;
                   }),
@@ -708,6 +733,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
               guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => reverseTrack(track))));
             }}
             onSimplify={() => setSimplifyOpen(true)}
+            onSubdivide={() => setSubdivideOpen(true)}
             onCheckPaths={checkActivePaths}
             pathCheck={pathCheck}
             onPathColor={(index, color) => {
@@ -801,6 +827,49 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
                 取消
               </button>
               <button type="button" className="rounded bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950" onClick={simplify}>
+                应用
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {subdivideOpen && active ? (
+        <div className="fixed inset-0 z-[1000] grid place-items-center bg-slate-950/70 p-4">
+          <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4" data-testid="subdivide-dialog">
+            <h2 className="text-sm font-semibold text-slate-100">细分长线段</h2>
+            <p className="mt-1 text-[11px] text-slate-500">
+              把相邻轨迹点间距超过最大间距的线段等分，插入的点按海拔与时间线性插值；用于把稀疏路径变细后再拖动调整。
+            </p>
+            <input
+              type="range"
+              min={10}
+              max={200}
+              step={10}
+              value={subdivideSpacing}
+              aria-label="最大间距"
+              onChange={(event) => setSubdivideSpacing(Number(event.target.value))}
+              className="mt-3 w-full accent-emerald-500"
+            />
+            <p className="mt-1 text-xs text-slate-300">
+              最大间距 {subdivideSpacing} m → 新增 {subdividePreview?.inserted ?? 0} 点（{stats?.pointCount ?? 0} 点 →{' '}
+              {subdividePreview?.points ?? 0} 点）
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300"
+                onClick={() => setSubdivideOpen(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                data-testid="subdivide-confirm"
+                disabled={(subdividePreview?.inserted ?? 0) === 0}
+                className="rounded bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
+                onClick={subdivide}
+              >
                 应用
               </button>
             </div>

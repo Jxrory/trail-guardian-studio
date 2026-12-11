@@ -12,6 +12,7 @@ interface LayerDetailsProps {
   onSelectAll: () => void;
   onReverse: () => void;
   onSimplify: () => void;
+  onSubdivide: () => void;
   onJoin: () => void;
   onCheckPaths: () => void;
   onPathColor: (index: number, color: string) => void;
@@ -111,6 +112,9 @@ export function LayerDetails(props: LayerDetailsProps) {
           <Action disabled={locked} onClick={props.onSimplify}>
             简化…
           </Action>
+          <Action disabled={locked || layer.track.segments.length === 0} onClick={props.onSubdivide} title="按最大间距等分超长线段并插入插值点">
+            细分长线段…
+          </Action>
           <Action disabled={locked} onClick={props.onJoin} title="只合并端点相接的路径，不插入直线">
             合并相接路径
           </Action>
@@ -152,6 +156,9 @@ export function LayerDetails(props: LayerDetailsProps) {
             已选 {props.selection.vertices.length} 个点；Delete 删除，Ctrl/Cmd+C 复制选段。
           </p>
         ) : null}
+        <p className="mt-2 text-[10px] leading-4 text-slate-500">
+          双击轨迹线，或用「加点」工具点击线段，都能在线路上插入轨迹点。
+        </p>
       </div>
 
       <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3">

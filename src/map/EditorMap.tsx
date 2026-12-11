@@ -14,7 +14,7 @@ import { simplifySegment } from '../domain/geo';
 import { MapView } from './MapView';
 import { TrackCanvasLayer, type HitResult } from './TrackCanvasLayer';
 
-export type EditorTool = 'select' | 'draw' | 'freehand' | 'poi';
+export type EditorTool = 'select' | 'insert' | 'draw' | 'freehand' | 'poi';
 
 interface EditorMapProps {
   doc: PlanDocument;
@@ -37,7 +37,7 @@ interface EditorMapProps {
   onEditPoi: (layerId: string, poiId: string) => void;
   onMoveVertex: (layerId: string, vertex: VertexRef, lat: number, lng: number) => void;
   onMovePoi: (layerId: string, poiId: string, lat: number, lng: number) => void;
-  onInsertVertexAt: (segment: number, index: number, fraction: number) => void;
+  onInsertVertexAt: (layerId: string, segment: number, index: number, fraction: number) => void;
   onStatusMessage: (message: string | null) => void;
   onMapReady?: (map: L.Map) => void;
 }
@@ -211,12 +211,17 @@ export function EditorMap(props: EditorMapProps) {
 
     const updateCursor = (latlng?: L.LatLng) => {
       const container = map.getContainer();
-      if (toolRef.current === 'draw' || toolRef.current === 'freehand' || toolRef.current === 'poi') {
-        container.style.cursor = 'crosshair';
-        return;
-      }
       if (dragVertexRef.current || dragPoiRef.current) {
         container.style.cursor = 'grabbing';
+        return;
+      }
+      if (
+        toolRef.current === 'draw' ||
+        toolRef.current === 'freehand' ||
+        toolRef.current === 'poi' ||
+        toolRef.current === 'insert'
+      ) {
+        container.style.cursor = 'crosshair';
         return;
       }
       if (latlng && canvasRef.current) {
@@ -378,6 +383,39 @@ export function EditorMap(props: EditorMapProps) {
         propsRef.current.onAddPoi(event.latlng.lat, event.latlng.lng);
         return;
       }
+      if (currentTool === 'insert') {
+        const active = activeLayer();
+        if (!active) {
+          propsRef.current.onStatusMessage('请先在左侧选择一个图层');
+          return;
+        }
+        if (active.locked) {
+          propsRef.current.onStatusMessage('该图层已锁定，解锁后才能加点');
+          return;
+        }
+        const hit = layer.hitTest(event.latlng, 12);
+        if (hit?.kind === 'vertex' && hit.layerId === active.id) {
+          propsRef.current.onSelect({ layerId: active.id, vertices: [hit.vertex] });
+          anchorRef.current = hit.vertex;
+          propsRef.current.onStatusMessage('该位置已有轨迹点，已选中它');
+          return;
+        }
+        if (hit?.kind === 'track' && hit.layerId === active.id) {
+          const vertex: VertexRef = { segment: hit.segment, index: hit.index + 1 };
+          propsRef.current.onInsertVertexAt(active.id, hit.segment, hit.index, hit.fraction);
+          propsRef.current.onSelect({ layerId: active.id, vertices: [vertex] });
+          anchorRef.current = vertex;
+          layer.setState({ insertPreview: null });
+          propsRef.current.onStatusMessage('已插入轨迹点，可拖动调整');
+          return;
+        }
+        if (hit && hit.kind !== 'poi') {
+          propsRef.current.onStatusMessage('只能为活动图层加点：请先在左侧选择该图层');
+          return;
+        }
+        propsRef.current.onStatusMessage('请点击活动图层的轨迹线');
+        return;
+      }
       if (currentTool !== 'select') return;
       const hit = layer.hitTest(event.latlng, 10);
       if (hit?.kind === 'vertex') {
@@ -452,7 +490,7 @@ export function EditorMap(props: EditorMapProps) {
         layer.setState({ draftPoints: freehandRef.current, draftMode: 'freehand', snapCandidates: null });
         return;
       }
-      if (currentTool !== 'select') return;
+      if (currentTool !== 'select' && currentTool !== 'insert') return;
       const hit = layer.hitTest(event.latlng, 8);
       if (hit?.kind === 'vertex') {
         const active = activeLayer();
@@ -468,6 +506,7 @@ export function EditorMap(props: EditorMapProps) {
         }
         return;
       }
+      if (currentTool !== 'select') return;
       if (hit?.kind === 'poi') {
         const layerOfPoi = docRef.current.layers.find((item) => item.id === hit.layerId);
         if (layerOfPoi && !layerOfPoi.locked) {
@@ -576,6 +615,17 @@ export function EditorMap(props: EditorMapProps) {
           const snap = findSnap(event.latlng, map.getZoom());
           snapRef.current = snap;
           layer.setState({ snap, snapCandidates: null });
+        }
+        return;
+      }
+      if (toolRef.current === 'insert') {
+        const active = activeLayer();
+        const hit = layer.hitTest(event.latlng, 12);
+        if (active && !active.locked && hit?.kind === 'track' && hit.layerId === active.id) {
+          const point = pointAtFraction(active.track.segments[hit.segment], hit.index, hit.fraction);
+          layer.setState({ insertPreview: point ? { lat: point.lat, lng: point.lng } : null });
+        } else {
+          layer.setState({ insertPreview: null });
         }
       }
     };
@@ -687,7 +737,13 @@ export function EditorMap(props: EditorMapProps) {
         const active = activeLayer();
         if (active && active.id === hit.layerId && !active.locked) {
           const point = pointAtFraction(active.track.segments[hit.segment], hit.index, hit.fraction);
-          if (point) propsRef.current.onInsertVertexAt(hit.segment, hit.index, hit.fraction);
+          if (point) {
+            const vertex: VertexRef = { segment: hit.segment, index: hit.index + 1 };
+            propsRef.current.onInsertVertexAt(hit.layerId, hit.segment, hit.index, hit.fraction);
+            propsRef.current.onSelect({ layerId: hit.layerId, vertices: [vertex] });
+            anchorRef.current = vertex;
+            layer.setState({ insertPreview: null });
+          }
         }
       }
     };
@@ -755,6 +811,10 @@ export function EditorMap(props: EditorMapProps) {
     canvasRef.current?.setState({ doc, selection });
   }, [doc, selection]);
 
+  useEffect(() => {
+    if (tool !== 'insert') canvasRef.current?.setState({ insertPreview: null });
+  }, [tool]);
+
   return (
     <div className="relative h-full w-full">
       <MapView
@@ -772,6 +832,14 @@ export function EditorMap(props: EditorMapProps) {
           props.onMapReady?.(instance);
         }}
       />
+      {tool === 'insert' ? (
+        <div
+          className="pointer-events-none absolute bottom-6 left-1/2 z-[500] -translate-x-1/2 rounded-lg border border-emerald-500/40 bg-slate-900/95 px-3 py-1.5 text-xs text-slate-200 shadow-xl"
+          data-testid="insert-hint"
+        >
+          点击活动图层的轨迹线插入轨迹点；悬停显示插入位置
+        </div>
+      ) : null}
       {anchorPicker ? (
         <div
           className="absolute bottom-20 left-1/2 z-[500] w-[min(34rem,calc(100%-2rem))] -translate-x-1/2 rounded-lg border border-amber-500/50 bg-slate-900/95 p-3 text-xs text-slate-200 shadow-xl"

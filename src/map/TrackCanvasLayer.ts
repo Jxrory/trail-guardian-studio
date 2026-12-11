@@ -18,6 +18,7 @@ export interface CanvasState {
   lassoPoints: L.LatLng[] | null;
   box: BoxPreview | null;
   hoverVertex: VertexRef | null;
+  insertPreview: { lat: number; lng: number } | null;
 }
 
 export type HitResult =
@@ -35,6 +36,7 @@ const EMPTY_STATE: CanvasState = {
   lassoPoints: null,
   box: null,
   hoverVertex: null,
+  insertPreview: null,
 };
 
 function screenDistance(a: L.Point, b: L.Point): number {
@@ -147,6 +149,27 @@ export class TrackCanvasLayer extends L.Layer {
           this.drawVertex(context, map, segment[index], color, 2.2, 1);
         }
       });
+    }
+
+    if (state.insertPreview) {
+      const point = map.latLngToContainerPoint([state.insertPreview.lat, state.insertPreview.lng]);
+      context.save();
+      context.fillStyle = 'rgba(52,211,153,0.22)';
+      context.strokeStyle = '#34D399';
+      context.lineWidth = 2;
+      context.setLineDash([3, 2]);
+      context.beginPath();
+      context.arc(point.x, point.y, 7, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.setLineDash([]);
+      context.beginPath();
+      context.moveTo(point.x - 3.5, point.y);
+      context.lineTo(point.x + 3.5, point.y);
+      context.moveTo(point.x, point.y - 3.5);
+      context.lineTo(point.x, point.y + 3.5);
+      context.stroke();
+      context.restore();
     }
 
     if (state.draftPoints && state.draftPoints.length > 0) {

@@ -186,6 +186,38 @@ export function insertPointAtFraction(track: Track, segmentIndex: number, index:
   return insertVertex(track, { segment: segmentIndex, index: index + 1 }, point);
 }
 
+/**
+ * Insert interpolated points so no consecutive pair is farther apart than
+ * `maxDistanceMeters`. Existing points are never moved; long segments are
+ * split into equal parts.
+ */
+export function subdivideLongSegments(
+  track: Track,
+  maxDistanceMeters: number,
+): { track: Track; inserted: number } {
+  const limit = Math.max(1, maxDistanceMeters);
+  let inserted = 0;
+  const segments = track.segments.map((segment) => {
+    if (segment.length < 2) return segment.map((point) => ({ ...point }));
+    const result: TrackSegment = [{ ...segment[0] }];
+    for (let index = 1; index < segment.length; index += 1) {
+      const from = segment[index - 1];
+      const to = segment[index];
+      const steps = Math.ceil(distanceMeters(from, to) / limit);
+      for (let step = 1; step < steps; step += 1) {
+        result.push(interpolatePoint(from, to, step / steps));
+        inserted += 1;
+      }
+      result.push({ ...to });
+    }
+    return result;
+  });
+  return {
+    track: { segments, pathColors: track.pathColors?.map((color) => color) },
+    inserted,
+  };
+}
+
 export function splitTrack(track: Track, ref: VertexRef): { first: Track; second: Track } {
   const before: TrackSegment[] = [];
   const after: TrackSegment[] = [];

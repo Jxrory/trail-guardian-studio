@@ -19,6 +19,7 @@ import {
   nextPathColor,
   setPathColor,
   splitTrack,
+  subdivideLongSegments,
   buildProfile,
   trackOpenEnds,
 } from '../../src/domain/track';
@@ -118,6 +119,28 @@ describe('vertex editing', () => {
     expect(result?.segments[0][2].lat).toBeCloseTo(30.0015);
     expect(result?.segments[0][2].ele).toBe(115);
     expect(result?.segments[0][2].time).toBe(2500);
+  });
+
+  it('subdivides segments longer than the maximum spacing and interpolates ele/time', () => {
+    const result = subdivideLongSegments(makeTrack(), 50);
+    expect(result.inserted).toBe(8);
+    expect(result.track.segments[0]).toHaveLength(13);
+    const points = result.track.segments[0];
+    for (let index = 1; index < points.length; index += 1) {
+      expect(distanceMeters(points[index - 1], points[index])).toBeLessThan(50 + 0.5);
+    }
+    expect(points[1].ele).toBe(103);
+    expect(points[2].ele).toBe(107);
+    expect(points[1].time).toBe(1333);
+  });
+
+  it('keeps short segments untouched and preserves path colors', () => {
+    const colored: Track = { ...makeTrack(), pathColors: ['#F97316'] };
+    const result = subdivideLongSegments(colored, 200);
+    expect(result.inserted).toBe(0);
+    expect(result.track.segments[0]).toHaveLength(5);
+    expect(result.track.pathColors).toEqual(['#F97316']);
+    expect(result.track.segments[0][0]).not.toBe(colored.segments[0][0]);
   });
 
   it('splits a track at a vertex and keeps that vertex on both sides', () => {
