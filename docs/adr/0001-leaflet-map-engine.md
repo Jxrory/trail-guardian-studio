@@ -6,4 +6,4 @@
 
 **Considered Options:** MapLibre GL JS + `maplibre-contour` 能获得更顺滑的 GPU 渲染和未来 3D 地形，但必须重写等高线生成并替换瓦片缓存；只有当单图层超过约 50k 点或需要 3D 地形时才值得迁移。
 
-**Consequences:** 没有 3D 地形；超大轨迹依赖按缩放级别简化；`track-core` 保持与地图引擎无关，为将来迁移保留余地。
+**Consequences:** 没有 3D 地形；超大轨迹依赖按缩放级别简化；`track-core` 保持与地图引擎无关，为将来迁移保留余地。编辑地图关闭缩放过渡动画（`zoomAnimation: false`）：Canvas 与等高线本就按视口重绘，动画只产生缩放伪影，且 Leaflet 的缩放结束定时器会在 `map.remove()` 之后继续执行并抛错。

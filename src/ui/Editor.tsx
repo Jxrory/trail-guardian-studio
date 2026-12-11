@@ -59,6 +59,8 @@ import {
 } from '../domain/track';
 import { trackDistanceMeters } from '../domain/geo';
 import { parseTrackFile } from '../io/gpx';
+import { backupFileName, serializeDocumentBackup } from '../io/documentBackup';
+import { downloadBlob } from '../io/download';
 import { sampleElevation } from '../map/terrainSampler';
 import { EditorMap, type EditorTool } from '../map/EditorMap';
 import { useEditorStore } from '../store/editorStore';
@@ -561,6 +563,20 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
           ↷
         </button>
         <span className="ml-auto text-[11px] text-slate-500">Ctrl/Cmd+S 立即保存</span>
+        <button
+          type="button"
+          data-testid="editor-backup"
+          title="导出整个文档备份（.tgstudio，含全部图层与标注点）"
+          onClick={() =>
+            downloadBlob(
+              new Blob([serializeDocumentBackup(doc)], { type: 'application/json;charset=utf-8' }),
+              backupFileName(doc),
+            )
+          }
+          className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+        >
+          备份
+        </button>
         <button
           type="button"
           onClick={onSaveNow}

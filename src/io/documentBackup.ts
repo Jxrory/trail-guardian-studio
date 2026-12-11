@@ -1,0 +1,197 @@
+import { DEFAULT_VIEW, LAYER_COLORS, POI_TYPES } from '../domain/constants';
+import { sanitizeFileName } from '../domain/document';
+import type {
+  Correction,
+  LayerOrigin,
+  Poi,
+  PlanDocument,
+  Track,
+  TrackLayer,
+  TrackPoint,
+  TrackSegment,
+} from '../domain/types';
+import { newId } from '../lib/id';
+
+export const BACKUP_FORMAT = 'trail-guardian-studio-document';
+export const BACKUP_VERSION = 1;
+
+export class DocumentBackupError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DocumentBackupError';
+  }
+}
+
+const CORRECTIONS: Correction[] = ['none', 'gcj02', 'bd09'];
+const ORIGIN_KINDS: LayerOrigin['kind'][] = ['import', 'manual', 'duplicate'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function optionalNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function parsePoint(value: unknown, path: string): TrackPoint {
+  if (!isRecord(value)) throw new DocumentBackupError(`${path} 不是有效的轨迹点`);
+  const lat = optionalNumber(value.lat);
+  const lng = optionalNumber(value.lng);
+  if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    throw new DocumentBackupError(`${path} 的经纬度无效`);
+  }
+  return { lat, lng, ele: optionalNumber(value.ele), time: optionalNumber(value.time) };
+}
+
+function parseTrack(value: unknown, path: string): Track {
+  if (!isRecord(value) || !Array.isArray(value.segments)) {
+    throw new DocumentBackupError(`${path} 缺少轨迹路径`);
+  }
+  const segments: TrackSegment[] = value.segments.map((segment, segmentIndex) => {
+    if (!Array.isArray(segment)) {
+      throw new DocumentBackupError(`${path} 第 ${segmentIndex + 1} 条路径格式无效`);
+    }
+    return segment.map((point, pointIndex) =>
+      parsePoint(point, `${path} 第 ${segmentIndex + 1} 条路径第 ${pointIndex + 1} 点`),
+    );
+  });
+  const colors = Array.isArray(value.pathColors)
+    ? value.pathColors.filter((color): color is string => typeof color === 'string')
+    : undefined;
+  return { segments, pathColors: colors };
+}
+
+function parsePoi(value: unknown, layerName: string): Poi {
+  if (!isRecord(value)) throw new DocumentBackupError(`图层「${layerName}」中有无效的标注点`);
+  const lat = optionalNumber(value.lat);
+  const lng = optionalNumber(value.lng);
+  if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    throw new DocumentBackupError(`图层「${layerName}」中的标注点坐标无效`);
+  }
+  const type = POI_TYPES.includes(value.type as Poi["type"]) ? (value.type as Poi['type']) : 'marker';
+  return {
+    id: typeof value.id === 'string' && value.id ? value.id : newId('poi'),
+    type,
+    name: typeof value.name === 'string' && value.name.trim() ? value.name : '标注点',
+    desc: typeof value.desc === 'string' ? value.desc : '',
+    lat,
+    lng,
+    ele: optionalNumber(value.ele),
+    time: optionalNumber(value.time),
+  };
+}
+
+function parseOrigin(value: unknown): LayerOrigin {
+  if (!isRecord(value)) return { kind: 'manual', correction: 'none' };
+  const kind = ORIGIN_KINDS.includes(value.kind as LayerOrigin['kind'])
+    ? (value.kind as LayerOrigin['kind'])
+    : 'manual';
+  const correction = CORRECTIONS.includes(value.correction as Correction)
+    ? (value.correction as Correction)
+    : 'none';
+  return {
+    kind,
+    correction,
+    fileName: typeof value.fileName === 'string' ? value.fileName : undefined,
+    importedAt: optionalNumber(value.importedAt) ?? undefined,
+  };
+}
+
+function parseLayer(value: unknown, index: number, usedIds: Set<string>): TrackLayer {
+  if (!isRecord(value)) throw new DocumentBackupError(`第 ${index + 1} 个图层格式无效`);
+  const name = typeof value.name === 'string' && value.name.trim() ? value.name : `图层 ${index + 1}`;
+  const color =
+    typeof value.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(value.color)
+      ? value.color
+      : LAYER_COLORS[index % LAYER_COLORS.length];
+  const opacity = optionalNumber(value.opacity);
+  const rawId = typeof value.id === 'string' && value.id ? value.id : newId('layer');
+  const id = usedIds.has(rawId) ? newId('layer') : rawId;
+  usedIds.add(id);
+  return {
+    id,
+    name,
+    color,
+    visible: typeof value.visible === 'boolean' ? value.visible : true,
+    locked: typeof value.locked === 'boolean' ? value.locked : true,
+    opacity: opacity === null ? 1 : Math.min(1, Math.max(0.1, opacity)),
+    track: parseTrack(value.track, `图层「${name}」`),
+    pois: Array.isArray(value.pois) ? value.pois.map((poi) => parsePoi(poi, name)) : [],
+    origin: parseOrigin(value.origin),
+  };
+}
+
+function parseDocument(value: unknown): PlanDocument {
+  if (!isRecord(value)) throw new DocumentBackupError('备份中没有规划文档');
+  if (!Array.isArray(value.layers)) throw new DocumentBackupError('备份缺少图层列表');
+  const layerIds = new Set<string>();
+  const layers = value.layers.map((layer, index) => parseLayer(layer, index, layerIds));
+  const name = typeof value.name === 'string' && value.name.trim() ? value.name : '导入的文档';
+  const createdAt = optionalNumber(value.createdAt) ?? Date.now();
+  const view = isRecord(value.view)
+    ? {
+        lat: optionalNumber(value.view.lat) ?? DEFAULT_VIEW.lat,
+        lng: optionalNumber(value.view.lng) ?? DEFAULT_VIEW.lng,
+        zoom: optionalNumber(value.view.zoom) ?? DEFAULT_VIEW.zoom,
+      }
+    : { ...DEFAULT_VIEW };
+  const activeLayerId =
+    typeof value.activeLayerId === 'string' && layerIds.has(value.activeLayerId)
+      ? value.activeLayerId
+      : null;
+  return {
+    id: typeof value.id === 'string' && value.id ? value.id : newId('doc'),
+    name,
+    createdAt,
+    updatedAt: optionalNumber(value.updatedAt) ?? createdAt,
+    layers,
+    activeLayerId,
+    view,
+    panelCollapsed: value.panelCollapsed === true,
+  };
+}
+
+/** Parse a `.tgstudio` backup (also tolerates a bare PlanDocument JSON). */
+export function parseDocumentBackup(text: string): PlanDocument {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    throw new DocumentBackupError('文件不是有效的 JSON');
+  }
+  if (!isRecord(payload)) throw new DocumentBackupError('备份内容格式无效');
+  if (payload.format !== undefined) {
+    if (payload.format !== BACKUP_FORMAT) {
+      throw new DocumentBackupError('不是野径工坊文档备份文件');
+    }
+    const version = optionalNumber(payload.version);
+    if (version === null || version < 1) throw new DocumentBackupError('备份缺少有效的版本号');
+    if (version > BACKUP_VERSION) {
+      throw new DocumentBackupError(`备份版本 ${version} 高于当前支持的 ${BACKUP_VERSION}，请升级后再导入`);
+    }
+    return parseDocument(payload.document);
+  }
+  return parseDocument(payload);
+}
+
+export function serializeDocumentBackup(doc: PlanDocument, exportedAt = Date.now()): string {
+  return JSON.stringify(
+    {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt,
+      document: doc,
+    },
+    null,
+    2,
+  );
+}
+
+function stamp(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
+}
+
+export function backupFileName(doc: PlanDocument, date = new Date()): string {
+  return `${sanitizeFileName(doc.name)}-${stamp(date)}.tgstudio`;
+}

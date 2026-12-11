@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PlanDocument } from '../domain/types';
 import { createDocument, duplicateDocument } from '../domain/document';
+import { backupFileName, parseDocumentBackup, serializeDocumentBackup } from '../io/documentBackup';
+import { downloadBlob } from '../io/download';
+import { newId } from '../lib/id';
 import { deleteDocument, getLastDocumentId, listDocuments, loadDocument, saveDocument, setLastDocumentId } from '../persistence/documents';
 import { useEditorStore } from '../store/editorStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -16,9 +19,52 @@ export function App() {
   const [view, setView] = useState<'list' | 'editor'>('list');
   const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed' | 'idle'>('idle');
+  const [backupMessage, setBackupMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
+
+  const showBackupMessage = (tone: 'ok' | 'error', text: string) => {
+    setBackupMessage({ tone, text });
+    if (messageTimer.current) clearTimeout(messageTimer.current);
+    messageTimer.current = setTimeout(() => setBackupMessage(null), 6000);
+  };
+
+  const exportBackup = (target: PlanDocument) => {
+    downloadBlob(
+      new Blob([serializeDocumentBackup(target)], { type: 'application/json;charset=utf-8' }),
+      backupFileName(target),
+    );
+  };
+
+  const importBackups = async (files: File[]) => {
+    const knownIds = new Set(documents.map((item) => item.id));
+    const failures: string[] = [];
+    let imported = 0;
+    for (const file of files) {
+      try {
+        const parsed = parseDocumentBackup(await file.text());
+        const target = knownIds.has(parsed.id)
+          ? { ...parsed, id: newId('doc'), name: `${parsed.name}（导入）`, updatedAt: Date.now() }
+          : parsed;
+        await saveDocument(target);
+        knownIds.add(target.id);
+        imported += 1;
+      } catch (error) {
+        failures.push(`${file.name}：${error instanceof Error ? error.message : '读取失败'}`);
+      }
+    }
+    await refresh();
+    if (failures.length > 0) {
+      showBackupMessage(
+        'error',
+        `${imported > 0 ? `已导入 ${imported} 个；` : ''}${failures.length} 个文件未能导入：${failures[0]}`,
+      );
+    } else if (imported > 0) {
+      showBackupMessage('ok', `已导入 ${imported} 个文档备份`);
+    }
+  };
 
   const refresh = async () => {
     const docs = await listDocuments();
@@ -148,8 +194,11 @@ export function App() {
   ) : (
     <DocumentList
       documents={documents}
+      backupMessage={backupMessage}
       onCreate={() => void create()}
       onImportNew={(files) => void createAndImport(files)}
+      onImportBackup={(files) => void importBackups(files)}
+      onExportBackup={exportBackup}
       onOpen={(target) => void open(target)}
       onRename={(target, name) => {
         const updated = { ...target, name, updatedAt: Date.now() };

@@ -58,6 +58,10 @@ export function MapView({
       minZoom: 3,
       maxZoom: MAX_SATELLITE_ZOOM,
       worldCopyJump: true,
+      // Animated zoom ends on a Leaflet timeout that outlives map.remove(),
+      // which throws `_leaflet_pos of undefined` if the editor closes mid-zoom.
+      // Canvas-based overlay redraw makes the animation visually redundant.
+      zoomAnimation: false,
     });
     mapRef.current = map;
     L.control.zoom({ position: 'topright' }).addTo(map);

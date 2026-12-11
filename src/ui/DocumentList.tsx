@@ -4,8 +4,11 @@ import { formatDateTime } from '../lib/format';
 
 interface DocumentListProps {
   documents: PlanDocument[];
+  backupMessage: { tone: 'ok' | 'error'; text: string } | null;
   onCreate: () => void;
   onImportNew: (files: File[]) => void;
+  onImportBackup: (files: File[]) => void;
+  onExportBackup: (doc: PlanDocument) => void;
   onOpen: (doc: PlanDocument) => void;
   onRename: (doc: PlanDocument, name: string) => void;
   onDuplicate: (doc: PlanDocument) => void;
@@ -14,8 +17,11 @@ interface DocumentListProps {
 
 export function DocumentList({
   documents,
+  backupMessage,
   onCreate,
   onImportNew,
+  onImportBackup,
+  onExportBackup,
   onOpen,
   onRename,
   onDuplicate,
@@ -46,6 +52,25 @@ export function DocumentList({
               }}
             />
           </label>
+          <label
+            className="cursor-pointer rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+            title="导入 .tgstudio 文档备份，用于恢复或迁移整个规划文档"
+          >
+            导入文档备份
+            <input
+              id="backup-import-input"
+              data-testid="backup-import-input"
+              type="file"
+              multiple
+              accept=".tgstudio,.json,application/json"
+              className="hidden"
+              onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                if (files.length > 0) onImportBackup(files);
+                event.target.value = '';
+              }}
+            />
+          </label>
           <button
             type="button"
             onClick={onCreate}
@@ -65,6 +90,19 @@ export function DocumentList({
             </div>
             <span className="text-xs text-slate-500">{documents.length} 个文档</span>
           </div>
+
+          {backupMessage ? (
+            <p
+              data-testid="backup-message"
+              className={`mb-3 rounded-lg border px-3 py-2 text-xs ${
+                backupMessage.tone === 'ok'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
+              }`}
+            >
+              {backupMessage.text}
+            </p>
+          ) : null}
 
           {documents.length === 0 ? (
             <div className="grid place-items-center rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 px-6 py-20 text-center">
@@ -104,6 +142,7 @@ export function DocumentList({
                       {doc.layers.length} 个图层（{visibleLayers} 可见） · {totalPoints(doc)} 点
                     </p>
                     <div className="mt-3 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
+                      <SmallAction onClick={() => onExportBackup(doc)}>导出备份</SmallAction>
                       <SmallAction
                         onClick={() => {
                           const name = window.prompt('重命名文档', doc.name)?.trim();
