@@ -248,6 +248,8 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
     }
     notify(
       `路径检查：${result.pathCount} 条路径，${result.orphanPointCount} 个游离点${
+        result.overlapCount > 0 ? `，${result.overlapCount} 处重合路径` : ''
+      }${
         result.gapCount > 0 ? `，${result.gapCount} 处相近端点（最大 ${Math.round(result.maxGapMeters)} m）` : ''
       }`,
     );
@@ -718,7 +720,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
               if (merged.merges > 0) {
                 guard(() => {
                   commit((current) => updateLayerTrack(current, active.id, () => merged.track));
-                  notify(`已合并 ${merged.merges} 处端点相接的路径`);
+                  notify(`已合并 ${merged.merges} 处端点重合的路径`);
                 });
                 return;
               }

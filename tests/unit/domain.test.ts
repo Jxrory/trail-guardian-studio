@@ -7,12 +7,14 @@ import {
   continueFromAnchor,
   deleteSelection,
   findPathGaps,
+  findPathOverlaps,
   extractSegmentRange,
   insertPointAtFraction,
   isClosedSegment,
   layerStats,
   mergeCoincidentPaths,
   mergeNearbyPaths,
+  mergeOverlappingPaths,
   mergePastedPath,
   nextPathColor,
   setPathColor,
@@ -243,6 +245,29 @@ describe('draw anchors', () => {
     expect(touching.merges).toBe(1);
     expect(touching.track.segments).toHaveLength(1);
     expect(touching.track.segments[0].map((item) => item.lat)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('detects and merges overlapping copied paths, removing contained duplicates', () => {
+    const p = (lat: number) => ({ lat, lng: 120, ele: null, time: null });
+    const shared = [p(1), p(2), p(3), p(4), p(5)];
+    const track: Track = {
+      segments: [
+        [...shared, p(6), p(7)],
+        [p(10), p(11), p(12), p(13), p(14), ...shared],
+        [p(5), p(4), p(3)],
+      ],
+      pathColors: ['#F97316', '#A855F7', '#EAB308'],
+    };
+    const overlaps = findPathOverlaps(track);
+    expect(overlaps.some((overlap) => overlap.kind === 'end' && overlap.overlapPoints === 5)).toBe(true);
+    expect(overlaps.some((overlap) => overlap.kind === 'contained')).toBe(true);
+
+    const merged = mergeOverlappingPaths(track);
+    expect(merged.track.segments).toHaveLength(1);
+    expect(merged.track.segments[0].map((item) => item.lat)).toEqual([
+      10, 11, 12, 13, 14, 1, 2, 3, 4, 5, 6, 7,
+    ]);
+    expect(merged.track.pathColors).toHaveLength(1);
   });
 
   it('finds gap endpoints and merges nearby paths', () => {

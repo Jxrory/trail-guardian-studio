@@ -274,6 +274,14 @@ export interface PathCheckResult {
   independentPathCount: number;
   gapCount: number;
   maxGapMeters: number;
+  overlapCount: number;
+}
+
+export interface PathOverlap {
+  aPath: number;
+  bPath: number;
+  kind: 'end' | 'contained';
+  overlapPoints: number;
 }
 
 export interface PathGap {
@@ -392,37 +400,175 @@ export function findPathGaps(track: Track, maxGapMeters = 50): PathGap[] {
   return gaps.sort((left, right) => left.distanceMeters - right.distanceMeters);
 }
 
-/** Merge every pair of open paths whose endpoints touch. Interior attachments stay separate. */
-export function mergeCoincidentPaths(track: Track, toleranceMeters = PATH_POINT_TOLERANCE_METERS): PathMergeResult {
+function pointsMatch(a: TrackPoint, b: TrackPoint, toleranceMeters: number): boolean {
+  return distanceMeters(a, b) <= toleranceMeters;
+}
+
+function reversedSegment(segment: TrackSegment): TrackSegment {
+  return [...segment].reverse();
+}
+
+function suffixPrefixOverlap(
+  first: TrackSegment,
+  second: TrackSegment,
+  toleranceMeters: number,
+): number {
+  const limit = Math.min(first.length, second.length);
+  for (let count = limit; count >= 1; count -= 1) {
+    let matches = true;
+    for (let index = 0; index < count; index += 1) {
+      if (!pointsMatch(first[first.length - count + index], second[index], toleranceMeters)) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return count;
+  }
+  return 0;
+}
+
+interface EndOverlapCandidate {
+  merged: TrackSegment;
+  overlapPoints: number;
+  firstIsA: boolean;
+  reversedA: boolean;
+  reversedB: boolean;
+}
+
+function tryEndOverlap(
+  a: TrackSegment,
+  b: TrackSegment,
+  toleranceMeters: number,
+): EndOverlapCandidate | null {
+  const options: Array<{
+    first: TrackSegment;
+    second: TrackSegment;
+    firstIsA: boolean;
+    reversedA: boolean;
+    reversedB: boolean;
+  }> = [
+    { first: a, second: b, firstIsA: true, reversedA: false, reversedB: false },
+    { first: a, second: reversedSegment(b), firstIsA: true, reversedA: false, reversedB: true },
+    { first: reversedSegment(a), second: b, firstIsA: true, reversedA: true, reversedB: false },
+    { first: reversedSegment(a), second: reversedSegment(b), firstIsA: true, reversedA: true, reversedB: true },
+    { first: b, second: a, firstIsA: false, reversedA: false, reversedB: false },
+    { first: b, second: reversedSegment(a), firstIsA: false, reversedA: true, reversedB: false },
+    { first: reversedSegment(b), second: a, firstIsA: false, reversedA: false, reversedB: true },
+    { first: reversedSegment(b), second: reversedSegment(a), firstIsA: false, reversedA: true, reversedB: true },
+  ];
+
+  let best: EndOverlapCandidate | null = null;
+  for (const option of options) {
+    const overlapPoints = suffixPrefixOverlap(option.first, option.second, toleranceMeters);
+    if (overlapPoints === 0) continue;
+    const candidate: EndOverlapCandidate = {
+      merged: [...option.first, ...option.second.slice(overlapPoints)],
+      overlapPoints,
+      firstIsA: option.firstIsA,
+      reversedA: option.reversedA,
+      reversedB: option.reversedB,
+    };
+    if (
+      !best ||
+      candidate.overlapPoints > best.overlapPoints ||
+      (candidate.overlapPoints === best.overlapPoints && !candidate.reversedA && best.reversedA) ||
+      (candidate.overlapPoints === best.overlapPoints &&
+        candidate.reversedA === best.reversedA &&
+        !candidate.reversedB &&
+        best.reversedB) ||
+      (candidate.overlapPoints === best.overlapPoints &&
+        candidate.reversedA === best.reversedA &&
+        candidate.reversedB === best.reversedB &&
+        candidate.firstIsA &&
+        !best.firstIsA)
+    ) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function isPathContained(short: TrackSegment, long: TrackSegment, toleranceMeters: number): boolean {
+  if (short.length > long.length) return false;
+  const orientations = [short, reversedSegment(short)];
+  for (const candidate of orientations) {
+    for (let start = 0; start <= long.length - candidate.length; start += 1) {
+      let matches = true;
+      for (let index = 0; index < candidate.length; index += 1) {
+        if (!pointsMatch(candidate[index], long[start + index], toleranceMeters)) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) return true;
+    }
+  }
+  return false;
+}
+
+/** Find paths that overlap at their ends or are fully contained in another path. */
+export function findPathOverlaps(track: Track, toleranceMeters = PATH_POINT_TOLERANCE_METERS): PathOverlap[] {
+  const paths = track.segments
+    .map((segment, index) => ({ segment, index }))
+    .filter(({ segment }) => segment.length >= 2);
+  const overlaps: PathOverlap[] = [];
+  for (let a = 0; a < paths.length; a += 1) {
+    for (let b = a + 1; b < paths.length; b += 1) {
+      const A = paths[a];
+      const B = paths[b];
+      if (isPathContained(A.segment, B.segment, toleranceMeters)) {
+        overlaps.push({ aPath: A.index, bPath: B.index, kind: 'contained', overlapPoints: A.segment.length });
+        continue;
+      }
+      if (isPathContained(B.segment, A.segment, toleranceMeters)) {
+        overlaps.push({ aPath: A.index, bPath: B.index, kind: 'contained', overlapPoints: B.segment.length });
+        continue;
+      }
+      const overlap = tryEndOverlap(A.segment, B.segment, toleranceMeters);
+      if (overlap) {
+        overlaps.push({ aPath: A.index, bPath: B.index, kind: 'end', overlapPoints: overlap.overlapPoints });
+      }
+    }
+  }
+  return overlaps;
+}
+
+/** Merge end-overlapping or duplicate-contained paths, removing duplicate overlap points. */
+export function mergeOverlappingPaths(track: Track, toleranceMeters = PATH_POINT_TOLERANCE_METERS): PathMergeResult {
   const next = cloneTrack(track);
   const colors = next.pathColors ? [...next.pathColors] : null;
   let merges = 0;
   let changed = true;
-  const touches = (a: TrackPoint, b: TrackPoint) => distanceMeters(a, b) <= toleranceMeters;
 
   while (changed) {
     changed = false;
-    outer: for (let index = 0; index < next.segments.length; index += 1) {
-      const base = next.segments[index];
-      if (base.length < 2 || isClosedSegment(base)) continue;
-      for (let otherIndex = index + 1; otherIndex < next.segments.length; otherIndex += 1) {
-        const other = next.segments[otherIndex];
-        if (other.length < 2 || isClosedSegment(other)) continue;
+    outer: for (let a = 0; a < next.segments.length; a += 1) {
+      const A = next.segments[a];
+      if (A.length < 2) continue;
+      for (let b = a + 1; b < next.segments.length; b += 1) {
+        const B = next.segments[b];
+        if (B.length < 2) continue;
 
-        const baseHead = base[0];
-        const baseTail = base[base.length - 1];
-        const otherHead = other[0];
-        const otherTail = other[other.length - 1];
-        let merged: TrackSegment | null = null;
-        if (touches(baseTail, otherHead)) merged = mergePathPair(base, other, 'end', 'start');
-        else if (touches(baseTail, otherTail)) merged = mergePathPair(base, other, 'end', 'end');
-        else if (touches(baseHead, otherHead)) merged = mergePathPair(base, other, 'start', 'start');
-        else if (touches(baseHead, otherTail)) merged = mergePathPair(base, other, 'start', 'end');
+        if (isPathContained(A, B, toleranceMeters)) {
+          next.segments.splice(a, 1);
+          if (colors) colors.splice(a, 1);
+          merges += 1;
+          changed = true;
+          break outer;
+        }
+        if (isPathContained(B, A, toleranceMeters)) {
+          next.segments.splice(b, 1);
+          if (colors) colors.splice(b, 1);
+          merges += 1;
+          changed = true;
+          break outer;
+        }
 
-        if (merged) {
-          next.segments[index] = merged;
-          next.segments.splice(otherIndex, 1);
-          if (colors) colors.splice(otherIndex, 1);
+        const overlap = tryEndOverlap(A, B, toleranceMeters);
+        if (overlap) {
+          next.segments[a] = overlap.merged;
+          next.segments.splice(b, 1);
+          if (colors) colors.splice(b, 1);
           merges += 1;
           changed = true;
           break outer;
@@ -430,7 +576,13 @@ export function mergeCoincidentPaths(track: Track, toleranceMeters = PATH_POINT_
       }
     }
   }
+
   return { track: colors ? { ...next, pathColors: colors } : next, merges };
+}
+
+/** Merge every pair of open paths whose endpoints touch. Interior attachments stay separate. */
+export function mergeCoincidentPaths(track: Track, toleranceMeters = PATH_POINT_TOLERANCE_METERS): PathMergeResult {
+  return mergeOverlappingPaths(track, toleranceMeters);
 }
 
 /** Merge endpoint pairs from nearest to farthest, capped by the gap limit. */
@@ -521,46 +673,7 @@ export function applyDrawnPath(
 /** Paste a whole path and merge it with any path endpoints it touches; never insert straight lines. */
 export function mergePastedPath(track: Track, points: TrackPoint[], newColor?: string): PathMergeResult {
   const next = appendNewSegment(track, points, newColor);
-  const colors = next.pathColors ? [...next.pathColors] : null;
-  let pathIndex = next.segments.length - 1;
-  if (pathIndex < 0 || next.segments[pathIndex].length < 2) return { track: next, merges: 0 };
-
-  let merges = 0;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    const path = next.segments[pathIndex];
-    if (!path || path.length < 2 || isClosedSegment(path)) break;
-    for (let otherIndex = 0; otherIndex < next.segments.length; otherIndex += 1) {
-      if (otherIndex === pathIndex) continue;
-      const other = next.segments[otherIndex];
-      if (other.length < 2 || isClosedSegment(other)) continue;
-      const head = path[0];
-      const tail = path[path.length - 1];
-      const otherHead = other[0];
-      const otherTail = other[other.length - 1];
-      let merged: TrackSegment | null = null;
-      if (distanceMeters(head, otherHead) <= PATH_POINT_TOLERANCE_METERS) {
-        merged = mergePathPair(path, other, 'start', 'start');
-      } else if (distanceMeters(head, otherTail) <= PATH_POINT_TOLERANCE_METERS) {
-        merged = mergePathPair(path, other, 'start', 'end');
-      } else if (distanceMeters(tail, otherHead) <= PATH_POINT_TOLERANCE_METERS) {
-        merged = mergePathPair(path, other, 'end', 'start');
-      } else if (distanceMeters(tail, otherTail) <= PATH_POINT_TOLERANCE_METERS) {
-        merged = mergePathPair(path, other, 'end', 'end');
-      }
-      if (merged) {
-        next.segments[pathIndex] = merged;
-        next.segments.splice(otherIndex, 1);
-        if (colors) colors.splice(otherIndex, 1);
-        if (otherIndex < pathIndex) pathIndex -= 1;
-        merges += 1;
-        changed = true;
-        break;
-      }
-    }
-  }
-  return { track: colors ? { ...next, pathColors: colors } : next, merges };
+  return mergeOverlappingPaths(next);
 }
 
 /** Check the layer's path structure for the explicit check button and export warnings. */
@@ -593,12 +706,14 @@ export function checkPaths(track: Track): PathCheckResult {
   }
 
   const gaps = findPathGaps(track, 50);
+  const overlaps = findPathOverlaps(track, PATH_POINT_TOLERANCE_METERS);
   return {
     pathCount: paths.length,
     orphanPointCount,
     independentPathCount,
     gapCount: gaps.length,
     maxGapMeters: gaps.length > 0 ? Math.max(...gaps.map((gap) => gap.distanceMeters)) : 0,
+    overlapCount: overlaps.length,
   };
 }
 

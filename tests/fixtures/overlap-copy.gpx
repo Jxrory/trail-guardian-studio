@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="unit-test" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>重叠路径一</name>
+    <trkseg>
+      <trkpt lat="25.1460000" lon="102.8710000"><ele>2100</ele></trkpt>
+      <trkpt lat="25.1461000" lon="102.8710000"><ele>2110</ele></trkpt>
+      <trkpt lat="25.1462000" lon="102.8710000"><ele>2120</ele></trkpt>
+      <trkpt lat="25.1463000" lon="102.8710000"><ele>2130</ele></trkpt>
+      <trkpt lat="25.1464000" lon="102.8710000"><ele>2140</ele></trkpt>
+      <trkpt lat="25.1465000" lon="102.8710000"><ele>2150</ele></trkpt>
+      <trkpt lat="25.1466000" lon="102.8710000"><ele>2160</ele></trkpt>
+    </trkseg>
+  </trk>
+  <trk>
+    <name>重叠路径二</name>
+    <trkseg>
+      <trkpt lat="25.1467000" lon="102.8710000"><ele>2170</ele></trkpt>
+      <trkpt lat="25.1468000" lon="102.8710000"><ele>2180</ele></trkpt>
+      <trkpt lat="25.1469000" lon="102.8710000"><ele>2190</ele></trkpt>
+      <trkpt lat="25.1470000" lon="102.8710000"><ele>2200</ele></trkpt>
+      <trkpt lat="25.1471000" lon="102.8710000"><ele>2210</ele></trkpt>
+      <trkpt lat="25.1460000" lon="102.8710000"><ele>2100</ele></trkpt>
+      <trkpt lat="25.1461000" lon="102.8710000"><ele>2110</ele></trkpt>
+      <trkpt lat="25.1462000" lon="102.8710000"><ele>2120</ele></trkpt>
+      <trkpt lat="25.1463000" lon="102.8710000"><ele>2130</ele></trkpt>
+      <trkpt lat="25.1464000" lon="102.8710000"><ele>2140</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

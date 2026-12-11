@@ -140,6 +140,7 @@ export function LayerDetails(props: LayerDetailsProps) {
             <p className="text-[10px] opacity-80">
               路径数 {props.pathCheck.pathCount} · 游离点 {props.pathCheck.orphanPointCount}
               {props.pathCheck.pathCount > 1 ? ` · 独立路径 ${props.pathCheck.independentPathCount}` : ''}
+              {props.pathCheck.overlapCount > 0 ? ` · 重合路径 ${props.pathCheck.overlapCount} 处` : ''}
               {props.pathCheck.gapCount > 0
                 ? ` · 相近端点 ${props.pathCheck.gapCount} 处（最大 ${Math.round(props.pathCheck.maxGapMeters)} m）`
                 : ''}

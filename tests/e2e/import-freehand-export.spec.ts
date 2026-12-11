@@ -166,6 +166,22 @@ test('checks paths and merges endpoint-touching paths', async ({ page }) => {
   await expect(page.getByTestId('path-check-result')).toContainText('路径完整：只有一条路径');
 });
 
+test('detects overlapping copied paths and merges them by trimming shared points', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '+ 新建文档' }).click();
+  await page.setInputFiles('#editor-import-input', 'tests/fixtures/overlap-copy.gpx');
+  await page.locator('input[name="import-identity"][value="mine"]').check({ force: true });
+  await page.getByTestId('import-confirm').click();
+  const row = page.locator('[data-testid="layer-row-overlap-copy"]');
+  await expect(row).toContainText('17 点 · 2 条路径');
+
+  await page.getByRole('button', { name: '检查路径' }).click();
+  await expect(page.getByTestId('path-check-result')).toContainText('重合路径 1 处');
+
+  await page.getByRole('button', { name: '合并相接路径' }).click();
+  await expect(row).toContainText('12 点 · 1 条路径');
+});
+
 test('detects nearby endpoint gaps and merges them after confirmation', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '+ 新建文档' }).click();
