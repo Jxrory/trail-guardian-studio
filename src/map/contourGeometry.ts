@@ -307,6 +307,15 @@ export function planContourLevels(
   };
 }
 
+function pushSegment(
+  target: number[],
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+): void {
+  if (Math.hypot(end.x - start.x, end.y - start.y) < 0.25) return;
+  target.push(start.x, start.y, end.x, end.y);
+}
+
 function interpolateEdge(
   x1: number,
   y1: number,
@@ -385,7 +394,7 @@ export function generateContourPaths(
 
         if (intersections.length === 2) {
           const [start, end] = intersections;
-          target.push(start.x, start.y, end.x, end.y);
+          pushSegment(target, start, end);
         } else {
           const centerElevation = (topLeft + topRight + bottomRight + bottomLeft) / 4;
           const pairs: Array<[{ x: number; y: number }, { x: number; y: number }]> =
@@ -399,7 +408,7 @@ export function generateContourPaths(
                   [intersections[1], intersections[2]],
                 ];
           for (const [start, end] of pairs) {
-            target.push(start.x, start.y, end.x, end.y);
+            pushSegment(target, start, end);
           }
         }
 

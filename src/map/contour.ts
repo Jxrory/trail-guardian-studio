@@ -87,12 +87,13 @@ export class ContourCanvasLayer extends L.ImageOverlay {
     }
     this.worker?.terminate();
     this.worker = null;
-    this.revokeImageUrl();
+    this.readyAfterLoad = false;
     map.off('moveend zoomend resize', this.scheduleRender, this);
     map.attributionControl.removeAttribution(this.attribution);
     super.onRemove(map);
     this.map = null;
     this.renderBounds = null;
+    this.revokeImageUrl();
     return this;
   }
 
