@@ -272,6 +272,16 @@ export interface PathCheckResult {
   pathCount: number;
   orphanPointCount: number;
   independentPathCount: number;
+  gapCount: number;
+  maxGapMeters: number;
+}
+
+export interface PathGap {
+  fromPath: number;
+  fromEnd: 'start' | 'end';
+  toPath: number;
+  toEnd: 'start' | 'end';
+  distanceMeters: number;
 }
 
 export const PATH_POINT_TOLERANCE_METERS = 1;
@@ -337,13 +347,49 @@ function mergePathPair(
   other: TrackSegment,
   baseSide: 'start' | 'end',
   otherSide: 'start' | 'end',
+  dedupeJunction = true,
 ): TrackSegment {
   if (baseSide === 'end') {
     const tail = otherSide === 'start' ? other : [...other].reverse();
-    return [...base, ...tail.slice(1)];
+    return [...base, ...(dedupeJunction ? tail.slice(1) : tail)];
   }
   const head = otherSide === 'start' ? [...other].reverse() : other;
-  return [...head, ...base.slice(1)];
+  return dedupeJunction ? [...head, ...base.slice(1)] : [...head, ...base];
+}
+
+/** Find the closest endpoint pair between each two open paths within the gap limit. */
+export function findPathGaps(track: Track, maxGapMeters = 50): PathGap[] {
+  const paths = track.segments
+    .map((segment, index) => ({ segment, index }))
+    .filter(({ segment }) => segment.length >= 2 && !isClosedSegment(segment));
+  const gaps: PathGap[] = [];
+  for (let a = 0; a < paths.length; a += 1) {
+    for (let b = a + 1; b < paths.length; b += 1) {
+      const A = paths[a];
+      const B = paths[b];
+      const pairs: Array<{
+        fromEnd: 'start' | 'end';
+        toEnd: 'start' | 'end';
+        distanceMeters: number;
+      }> = [
+        { fromEnd: 'end', toEnd: 'start', distanceMeters: distanceMeters(A.segment.at(-1)!, B.segment[0]) },
+        { fromEnd: 'end', toEnd: 'end', distanceMeters: distanceMeters(A.segment.at(-1)!, B.segment.at(-1)!) },
+        { fromEnd: 'start', toEnd: 'start', distanceMeters: distanceMeters(A.segment[0], B.segment[0]) },
+        { fromEnd: 'start', toEnd: 'end', distanceMeters: distanceMeters(A.segment[0], B.segment.at(-1)!) },
+      ];
+      const nearest = pairs.sort((left, right) => left.distanceMeters - right.distanceMeters)[0];
+      if (nearest && nearest.distanceMeters <= maxGapMeters) {
+        gaps.push({
+          fromPath: A.index,
+          fromEnd: nearest.fromEnd,
+          toPath: B.index,
+          toEnd: nearest.toEnd,
+          distanceMeters: nearest.distanceMeters,
+        });
+      }
+    }
+  }
+  return gaps.sort((left, right) => left.distanceMeters - right.distanceMeters);
 }
 
 /** Merge every pair of open paths whose endpoints touch. Interior attachments stay separate. */
@@ -384,6 +430,53 @@ export function mergeCoincidentPaths(track: Track, toleranceMeters = PATH_POINT_
       }
     }
   }
+  return { track: colors ? { ...next, pathColors: colors } : next, merges };
+}
+
+/** Merge endpoint pairs from nearest to farthest, capped by the gap limit. */
+export function mergeNearbyPaths(track: Track, maxGapMeters = 50): PathMergeResult {
+  const next = cloneTrack(track);
+  const colors = next.pathColors ? [...next.pathColors] : null;
+  let merges = 0;
+
+  while (true) {
+    let best: { baseIndex: number; otherIndex: number; baseSide: 'start' | 'end'; otherSide: 'start' | 'end'; distance: number } | null = null;
+    const closed = next.segments.map((segment) => segment.length < 2 || isClosedSegment(segment));
+    for (let baseIndex = 0; baseIndex < next.segments.length; baseIndex += 1) {
+      if (closed[baseIndex]) continue;
+      const base = next.segments[baseIndex];
+      for (let otherIndex = baseIndex + 1; otherIndex < next.segments.length; otherIndex += 1) {
+        if (closed[otherIndex]) continue;
+        const other = next.segments[otherIndex];
+        const pairs: Array<{ baseSide: 'start' | 'end'; otherSide: 'start' | 'end'; distance: number }> = [
+          { baseSide: 'end', otherSide: 'start', distance: distanceMeters(base.at(-1)!, other[0]) },
+          { baseSide: 'end', otherSide: 'end', distance: distanceMeters(base.at(-1)!, other.at(-1)!) },
+          { baseSide: 'start', otherSide: 'start', distance: distanceMeters(base[0], other[0]) },
+          { baseSide: 'start', otherSide: 'end', distance: distanceMeters(base[0], other.at(-1)!) },
+        ];
+        for (const pair of pairs) {
+          if (pair.distance > maxGapMeters) continue;
+          if (!best || pair.distance < best.distance) {
+            best = { baseIndex, otherIndex, baseSide: pair.baseSide, otherSide: pair.otherSide, distance: pair.distance };
+          }
+        }
+      }
+    }
+    if (!best) break;
+    const base = next.segments[best.baseIndex];
+    const other = next.segments[best.otherIndex];
+    next.segments[best.baseIndex] = mergePathPair(
+      base,
+      other,
+      best.baseSide,
+      best.otherSide,
+      best.distance <= PATH_POINT_TOLERANCE_METERS,
+    );
+    next.segments.splice(best.otherIndex, 1);
+    if (colors) colors.splice(best.otherIndex, 1);
+    merges += 1;
+  }
+
   return { track: colors ? { ...next, pathColors: colors } : next, merges };
 }
 
@@ -499,7 +592,14 @@ export function checkPaths(track: Track): PathCheckResult {
     }
   }
 
-  return { pathCount: paths.length, orphanPointCount, independentPathCount };
+  const gaps = findPathGaps(track, 50);
+  return {
+    pathCount: paths.length,
+    orphanPointCount,
+    independentPathCount,
+    gapCount: gaps.length,
+    maxGapMeters: gaps.length > 0 ? Math.max(...gaps.map((gap) => gap.distanceMeters)) : 0,
+  };
 }
 
 export function extractSegmentRange(segment: TrackSegment, from: CutPoint, to: CutPoint): TrackSegment {

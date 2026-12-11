@@ -47,6 +47,11 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
       if (check.orphanPointCount > 0) {
         warnings.push(`图层「${layer.name}」有 ${check.orphanPointCount} 个游离点（单点路径），导出时会忽略这些点。`);
       }
+      if (check.gapCount > 0) {
+        warnings.push(
+          `图层「${layer.name}」有 ${check.gapCount} 处相近端点（最大 ${Math.round(check.maxGapMeters)} m）未合并；继续导出会保留为多条路径。`,
+        );
+      }
     }
     return warnings;
   }, [doc.layers, selected]);

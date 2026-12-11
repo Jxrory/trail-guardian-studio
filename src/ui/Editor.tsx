@@ -37,6 +37,8 @@ import {
   applyDrawnPath,
   buildProfile,
   checkPaths,
+  findPathGaps,
+  mergeNearbyPaths,
   mergeCoincidentPaths,
   mergePastedPath,
   nextPathColor,
@@ -245,7 +247,9 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
       return;
     }
     notify(
-      `路径检查：${result.pathCount} 条路径，${result.orphanPointCount} 个游离点`,
+      `路径检查：${result.pathCount} 条路径，${result.orphanPointCount} 个游离点${
+        result.gapCount > 0 ? `，${result.gapCount} 处相近端点（最大 ${Math.round(result.maxGapMeters)} m）` : ''
+      }`,
     );
   };
 
@@ -711,13 +715,30 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
             onJoin={() => {
               if (!active) return;
               const merged = mergeCoincidentPaths(active.track);
-              if (merged.merges === 0) {
-                notify('没有端点相接的路径');
+              if (merged.merges > 0) {
+                guard(() => {
+                  commit((current) => updateLayerTrack(current, active.id, () => merged.track));
+                  notify(`已合并 ${merged.merges} 处端点相接的路径`);
+                });
                 return;
               }
+              const gaps = findPathGaps(active.track, 50);
+              if (gaps.length === 0) {
+                notify('没有端点相接或相近的路径');
+                return;
+              }
+              const maxGap = Math.round(Math.max(...gaps.map((gap) => gap.distanceMeters)));
+              if (
+                !window.confirm(
+                  `检测到 ${gaps.length} 处相近端点（最大 ${maxGap} m）。合并会用直线连接这些端点，是否继续？`,
+                )
+              ) {
+                return;
+              }
+              const nearby = mergeNearbyPaths(active.track, 50);
               guard(() => {
-                commit((current) => updateLayerTrack(current, active.id, () => merged.track));
-                notify(`已合并 ${merged.merges} 处端点相接的路径`);
+                commit((current) => updateLayerTrack(current, active.id, () => nearby.track));
+                notify(`已合并 ${nearby.merges} 处相近端点（最大 ${maxGap} m）`);
               });
             }}
             onClear={() => {

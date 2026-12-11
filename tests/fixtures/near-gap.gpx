@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="unit-test" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>近邻路径一</name>
+    <trkseg>
+      <trkpt lat="25.1460000" lon="102.8710000"><ele>2100</ele></trkpt>
+      <trkpt lat="25.1465000" lon="102.8710000"><ele>2120</ele></trkpt>
+      <trkpt lat="25.1470000" lon="102.8710000"><ele>2140</ele></trkpt>
+    </trkseg>
+  </trk>
+  <trk>
+    <name>近邻路径二</name>
+    <trkseg>
+      <trkpt lat="25.1470900" lon="102.8710000"><ele>2145</ele></trkpt>
+      <trkpt lat="25.1475000" lon="102.8710000"><ele>2160</ele></trkpt>
+      <trkpt lat="25.1480000" lon="102.8710000"><ele>2180</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

@@ -6,11 +6,13 @@ import {
   checkPaths,
   continueFromAnchor,
   deleteSelection,
+  findPathGaps,
   extractSegmentRange,
   insertPointAtFraction,
   isClosedSegment,
   layerStats,
   mergeCoincidentPaths,
+  mergeNearbyPaths,
   mergePastedPath,
   nextPathColor,
   setPathColor,
@@ -241,6 +243,25 @@ describe('draw anchors', () => {
     expect(touching.merges).toBe(1);
     expect(touching.track.segments).toHaveLength(1);
     expect(touching.track.segments[0].map((item) => item.lat)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('finds gap endpoints and merges nearby paths', () => {
+    const track: Track = {
+      segments: [
+        [{ lat: 1, lng: 1, ele: null, time: null }, { lat: 1.001, lng: 1, ele: null, time: null }],
+        [{ lat: 1.00109, lng: 1, ele: null, time: null }, { lat: 1.002, lng: 1, ele: null, time: null }],
+      ],
+      pathColors: ['#F97316', '#A855F7'],
+    };
+    const gaps = findPathGaps(track, 50);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0].distanceMeters).toBeGreaterThan(9);
+    expect(gaps[0].distanceMeters).toBeLessThan(11);
+
+    const merged = mergeNearbyPaths(track, 50);
+    expect(merged.merges).toBe(1);
+    expect(merged.track.segments).toHaveLength(1);
+    expect(merged.track.pathColors).toEqual(['#F97316']);
   });
 
   it('reports path count and orphan points', () => {
