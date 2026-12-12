@@ -4,7 +4,7 @@
 
 野径工坊 · TrailGuardian Studio：桌面浏览器的轨迹规划与编辑工作台。React + TypeScript + Vite + Leaflet，纯本地静态站，通过 GPX 与 Android 端交换数据。
 
-当前状态：产品文档已确认，按 `.scratch/v1-planning-editor/` 的 spec 与 tickets 实现。
+当前状态：v1 已实现并发布 1.0.0；v2.0 范围已确认，按 `.scratch/v2-planning-itinerary/` 的 spec 与 tickets 实现。
 
 ## 必读
 

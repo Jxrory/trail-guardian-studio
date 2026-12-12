@@ -1,7 +1,7 @@
 # 野径工坊 · TrailGuardian Studio 产品路线图
 
 - 文档版本：v2 规划稿 1.0
-- 状态：**v2.0 / v2.1 范围已确认，待拆票据**
+- 状态：**v2.0 / v2.1 范围已确认；v2.0 已拆票据，见 `.scratch/v2-planning-itinerary/`**
 - 基线版本：`1.0.0`（提交 `663d4cc`）
 - 适用产品：桌面浏览器 Web 工作台
 - 关联文档：[产品规格](./PRODUCT_SPEC.md)、[术语表](../../GLOSSARY.md)、[ADR](../adr/)
