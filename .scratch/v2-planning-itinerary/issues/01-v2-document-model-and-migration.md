@@ -3,7 +3,7 @@
 **Roadmap:** V2-B
 **Priority:** P0
 **Blocked by:** None (can start immediately).
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -44,4 +44,6 @@
 - 类型检查：`pnpm typecheck`。
 
 ## Comments
+
+- 2026-12-12：完成增量路径模型（`pathIds`/`pathMeta`）、`schemaVersion: 2`、图层组与行程段迁移；`ensurePathData` 幂等补齐，所有轨迹重建操作同步搬运元数据。新增 14 个迁移/元数据单测；`typecheck`、116 个单测、24 个 e2e、构建全部通过。ADR 见 `docs/adr/0010-incremental-path-metadata-and-v2-migration.md`。
 

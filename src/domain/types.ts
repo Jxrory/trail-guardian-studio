@@ -7,10 +7,26 @@ export interface TrackPoint {
 
 export type TrackSegment = TrackPoint[];
 
+export interface PathMeta {
+  name: string;
+  visible: boolean;
+  locked: boolean;
+  legId: string | null;
+}
+
+export interface ItineraryLeg {
+  id: string;
+  name: string;
+}
+
 export interface Track {
   segments: TrackSegment[];
   /** Colors parallel to segments; missing entries fall back to the layer color palette. */
   pathColors?: string[];
+  /** Stable ids parallel to segments. Missing entries are backfilled by normalization. */
+  pathIds?: string[];
+  /** Metadata keyed by path id. */
+  pathMeta?: Record<string, PathMeta>;
 }
 
 export type PoiType = 'camp' | 'water' | 'danger' | 'view' | 'marker';
@@ -35,6 +51,15 @@ export interface LayerOrigin {
   correction: Correction;
 }
 
+export interface LayerGroup {
+  id: string;
+  name: string;
+  collapsed: boolean;
+  visible: boolean;
+  locked: boolean;
+  opacity: number;
+}
+
 export interface TrackLayer {
   id: string;
   name: string;
@@ -45,6 +70,8 @@ export interface TrackLayer {
   track: Track;
   pois: Poi[];
   origin: LayerOrigin;
+  groupId?: string | null;
+  legs?: ItineraryLeg[];
 }
 
 export interface DocumentView {
@@ -58,7 +85,10 @@ export interface PlanDocument {
   name: string;
   createdAt: number;
   updatedAt: number;
+  /** Present on documents migrated to the v2 model. */
+  schemaVersion?: 2;
   layers: TrackLayer[];
+  groups?: LayerGroup[];
   activeLayerId: string | null;
   view: DocumentView;
   panelCollapsed: boolean;

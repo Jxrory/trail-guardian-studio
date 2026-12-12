@@ -1,8 +1,11 @@
 import { DEFAULT_VIEW, LAYER_COLORS, POI_TYPES } from '../domain/constants';
-import { sanitizeFileName } from '../domain/document';
+import { normalizeDocument, sanitizeFileName } from '../domain/document';
 import type {
   Correction,
+  ItineraryLeg,
+  LayerGroup,
   LayerOrigin,
+  PathMeta,
   Poi,
   PlanDocument,
   Track,
@@ -58,7 +61,51 @@ function parseTrack(value: unknown, path: string): Track {
   const colors = Array.isArray(value.pathColors)
     ? value.pathColors.filter((color): color is string => typeof color === 'string')
     : undefined;
-  return { segments, pathColors: colors };
+  const pathIds = Array.isArray(value.pathIds)
+    ? value.pathIds.filter((id): id is string => typeof id === 'string')
+    : undefined;
+  let pathMeta: Record<string, PathMeta> | undefined;
+  if (isRecord(value.pathMeta)) {
+    pathMeta = {};
+    for (const [id, meta] of Object.entries(value.pathMeta)) {
+      if (!isRecord(meta)) continue;
+      pathMeta[id] = {
+        name: typeof meta.name === 'string' ? meta.name : '',
+        visible: meta.visible !== false,
+        locked: meta.locked === true,
+        legId: typeof meta.legId === 'string' && meta.legId ? meta.legId : null,
+      };
+    }
+  }
+  return {
+    segments,
+    ...(colors ? { pathColors: colors } : {}),
+    ...(pathIds ? { pathIds } : {}),
+    ...(pathMeta ? { pathMeta } : {}),
+  };
+}
+
+function parseLegs(value: unknown): ItineraryLeg[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .filter(isRecord)
+    .map((leg) => ({
+      id: typeof leg.id === 'string' && leg.id ? leg.id : '',
+      name: typeof leg.name === 'string' ? leg.name : '',
+    }))
+    .filter((leg) => leg.id !== '');
+}
+
+function parseGroups(value: unknown): LayerGroup[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter(isRecord).map((group) => ({
+    id: typeof group.id === 'string' && group.id ? group.id : newId('group'),
+    name: typeof group.name === 'string' ? group.name : '',
+    collapsed: group.collapsed === true,
+    visible: group.visible !== false,
+    locked: group.locked === true,
+    opacity: optionalNumber(group.opacity) ?? 1,
+  }));
 }
 
 function parsePoi(value: unknown, layerName: string): Poi {
@@ -118,6 +165,12 @@ function parseLayer(value: unknown, index: number, usedIds: Set<string>): TrackL
     track: parseTrack(value.track, `图层「${name}」`),
     pois: Array.isArray(value.pois) ? value.pois.map((poi) => parsePoi(poi, name)) : [],
     origin: parseOrigin(value.origin),
+    ...(typeof value.groupId === 'string' && value.groupId
+      ? { groupId: value.groupId }
+      : value.groupId === null
+        ? { groupId: null }
+        : {}),
+    ...(parseLegs(value.legs) ? { legs: parseLegs(value.legs) } : {}),
   };
 }
 
@@ -145,6 +198,7 @@ function parseDocument(value: unknown): PlanDocument {
     createdAt,
     updatedAt: optionalNumber(value.updatedAt) ?? createdAt,
     layers,
+    ...(parseGroups(value.groups) ? { groups: parseGroups(value.groups) } : {}),
     activeLayerId,
     view,
     panelCollapsed: value.panelCollapsed === true,
@@ -169,9 +223,9 @@ export function parseDocumentBackup(text: string): PlanDocument {
     if (version > BACKUP_VERSION) {
       throw new DocumentBackupError(`备份版本 ${version} 高于当前支持的 ${BACKUP_VERSION}，请升级后再导入`);
     }
-    return parseDocument(payload.document);
+    return normalizeDocument(parseDocument(payload.document));
   }
-  return parseDocument(payload);
+  return normalizeDocument(parseDocument(payload));
 }
 
 export function serializeDocumentBackup(doc: PlanDocument, exportedAt = Date.now()): string {

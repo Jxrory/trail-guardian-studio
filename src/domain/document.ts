@@ -1,13 +1,16 @@
 import { newId } from '../lib/id';
 import { DEFAULT_DOCUMENT_NAME, DEFAULT_VIEW, LAYER_COLORS } from './constants';
 import { correctPoint, correctSegments, boundsOfSegments, boundsOfPoints, padBounds } from './geo';
-import { assignPathColors, cloneTrack, allPoints, emptyTrack } from './track';
+import { assignPathColors, allPoints, cloneTrack, duplicateTrack, emptyTrack, ensurePathData } from './track';
 import type {
   Correction,
   ExportOptions,
   ExportTrack,
   ImportedFile,
   ImportOptions,
+  ItineraryLeg,
+  LayerGroup,
+  PathMeta,
   PlanDocument,
   Poi,
   PoiDraft,
@@ -29,6 +32,7 @@ export function createDocument(name?: string): PlanDocument {
     name: name?.trim() || DEFAULT_DOCUMENT_NAME,
     createdAt: now,
     updatedAt: now,
+    schemaVersion: 2,
     layers: [],
     activeLayerId: null,
     view: { ...DEFAULT_VIEW },
@@ -71,8 +75,9 @@ export function createLayer(input: {
     visible: true,
     locked: input.locked ?? false,
     opacity: 1,
-    track: assignPathColors(input.track ?? emptyTrack(), color),
+    track: ensurePathData(assignPathColors(input.track ?? emptyTrack(), color)),
     pois: input.pois ?? [],
+    legs: [],
     origin: {
       kind: input.originKind ?? 'manual',
       fileName: input.fileName,
@@ -82,22 +87,129 @@ export function createLayer(input: {
   };
 }
 
-/** Backfill path colors for documents saved before per-path colors existed. */
+function normalizeLegs(legs: ItineraryLeg[] | undefined): ItineraryLeg[] {
+  if (!legs) return [];
+  const seen = new Set<string>();
+  const normalized: ItineraryLeg[] = [];
+  for (const leg of legs) {
+    if (!leg || typeof leg.id !== 'string' || !leg.id || seen.has(leg.id)) continue;
+    seen.add(leg.id);
+    const name = typeof leg.name === 'string' && leg.name.trim() ? leg.name.trim() : '未命名行程段';
+    normalized.push({ id: leg.id, name });
+  }
+  const same =
+    normalized.length === legs.length &&
+    normalized.every(
+      (leg, index) => leg.id === legs[index]?.id && leg.name === legs[index]?.name,
+    );
+  return same ? legs : normalized;
+}
+
+function normalizeGroups(groups: LayerGroup[] | undefined): LayerGroup[] | undefined {
+  if (!groups) return undefined;
+  const seen = new Set<string>();
+  const normalized: LayerGroup[] = [];
+  for (const group of groups) {
+    if (!group || typeof group.id !== 'string' || !group.id || seen.has(group.id)) continue;
+    seen.add(group.id);
+    const opacity =
+      typeof group.opacity === 'number' && Number.isFinite(group.opacity)
+        ? Math.min(1, Math.max(0.1, group.opacity))
+        : 1;
+    normalized.push({
+      id: group.id,
+      name: typeof group.name === 'string' && group.name.trim() ? group.name.trim() : '未命名分组',
+      collapsed: group.collapsed === true,
+      visible: group.visible !== false,
+      locked: group.locked === true,
+      opacity,
+    });
+  }
+  const same =
+    normalized.length === groups.length &&
+    normalized.every((group, index) => {
+      const source = groups[index];
+      return (
+        source.id === group.id &&
+        source.name === group.name &&
+        source.collapsed === group.collapsed &&
+        source.visible === group.visible &&
+        source.locked === group.locked &&
+        source.opacity === group.opacity
+      );
+    });
+  return same ? groups : normalized;
+}
+
+/** Migrate v1 documents to the v2 model without changing coordinates or content. */
 export function normalizeDocument(doc: PlanDocument): PlanDocument {
   let changed = false;
-  const layers = doc.layers.map((layer) => {
-    const track = assignPathColors(layer.track, layer.color);
-    if (track === layer.track) return layer;
-    if (
-      track.pathColors?.length === layer.track.pathColors?.length &&
-      track.pathColors?.every((color, index) => color === layer.track.pathColors?.[index])
-    ) {
-      return layer;
-    }
+  let next = doc;
+
+  if (doc.schemaVersion !== 2) {
+    next = { ...next, schemaVersion: 2 };
     changed = true;
-    return { ...layer, track };
+  }
+
+  const groups = normalizeGroups(doc.groups);
+  if (groups !== doc.groups) {
+    next = { ...next, groups };
+    changed = true;
+  }
+  const validGroupIds = new Set((groups ?? []).map((group) => group.id));
+
+  const layers = doc.layers.map((layer) => {
+    const colored = assignPathColors(layer.track, layer.color);
+    const withPathData = ensurePathData(colored);
+    const colorsSame =
+      colored.pathColors?.length === layer.track.pathColors?.length &&
+      colored.pathColors?.every((color, index) => color === layer.track.pathColors?.[index]);
+    let track = withPathData;
+    let layerChanged = !(colorsSame && withPathData === colored);
+
+    const legs = normalizeLegs(layer.legs);
+    if (legs !== layer.legs) layerChanged = true;
+    const validLegIds = new Set((legs ?? []).map((leg) => leg.id));
+
+    if (track.pathMeta) {
+      let metaChanged = false;
+      const meta: Record<string, PathMeta> = {};
+      for (const [id, value] of Object.entries(track.pathMeta)) {
+        if (value.legId && !validLegIds.has(value.legId)) {
+          meta[id] = { ...value, legId: null };
+          metaChanged = true;
+        } else {
+          meta[id] = value;
+        }
+      }
+      if (metaChanged) {
+        track = { ...track, pathMeta: meta };
+        layerChanged = true;
+      }
+    }
+
+    let groupId = layer.groupId;
+    if (groupId && !validGroupIds.has(groupId)) groupId = null;
+    if (groupId !== layer.groupId) layerChanged = true;
+
+    if (!layerChanged) return layer;
+    changed = true;
+    return {
+      ...layer,
+      track,
+      legs,
+      groupId,
+    };
   });
-  return changed ? { ...doc, layers } : doc;
+
+  if (changed) next = { ...next, layers };
+
+  if (doc.activeLayerId && !layers.some((layer) => layer.id === doc.activeLayerId)) {
+    next = { ...next, activeLayerId: null };
+    changed = true;
+  }
+
+  return changed ? next : doc;
 }
 
 export function addLayer(doc: PlanDocument, layer: TrackLayer, active = true): PlanDocument {
@@ -129,7 +241,7 @@ export function duplicateLayer(doc: PlanDocument, layerId: string): PlanDocument
     name: `${source.name} 副本`,
     locked: false,
     origin: { ...source.origin, kind: 'duplicate' },
-    track: cloneTrack(source.track),
+    track: duplicateTrack(source.track),
     pois: source.pois.map((poi) => ({ ...poi, id: newId('poi') })),
   };
   const layers = [...doc.layers];

@@ -1,3 +1,4 @@
+import { newId } from '../lib/id';
 import { LAYER_COLORS } from './constants';
 import {
   distanceMeters,
@@ -10,6 +11,7 @@ import type {
   CutPoint,
   DrawAnchor,
   LayerStats,
+  PathMeta,
   Selection,
   Track,
   TrackLayer,
@@ -20,6 +22,171 @@ import type {
 
 export function emptyTrack(): Track {
   return { segments: [], pathColors: [] };
+}
+
+export function defaultPathMeta(index: number): PathMeta {
+  return {
+    name: `路径 ${index + 1}`,
+    visible: true,
+    locked: false,
+    legId: null,
+  };
+}
+
+function clonePathMetaMap(
+  pathMeta: Record<string, PathMeta> | undefined,
+): Record<string, PathMeta> | undefined {
+  if (!pathMeta) return undefined;
+  return Object.fromEntries(Object.entries(pathMeta).map(([id, meta]) => [id, { ...meta }]));
+}
+
+function samePathMeta(a: PathMeta, b: PathMeta): boolean {
+  return a.name === b.name && a.visible === b.visible && a.locked === b.locked && a.legId === b.legId;
+}
+
+function normalizePathMeta(meta: Partial<PathMeta> | undefined, index: number): PathMeta {
+  const fallback = defaultPathMeta(index);
+  return {
+    name: typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : fallback.name,
+    visible: meta?.visible !== false,
+    locked: meta?.locked === true,
+    legId: typeof meta?.legId === 'string' && meta.legId ? meta.legId : null,
+  };
+}
+
+/**
+ * Backfill path ids and metadata. This function is idempotent: once a path has
+ * an id and metadata, repeated calls return the same track object.
+ */
+export function ensurePathData(track: Track): Track {
+  const count = track.segments.length;
+  if (count === 0) {
+    const hasIds = Boolean(track.pathIds && track.pathIds.length > 0);
+    const hasMeta = Boolean(track.pathMeta && Object.keys(track.pathMeta).length > 0);
+    if (!hasIds && !hasMeta) return track;
+    return { ...track, pathIds: [], pathMeta: {} };
+  }
+
+  let changed = false;
+  const ids = track.pathIds ? [...track.pathIds] : [];
+  if (!track.pathIds) changed = true;
+  const seen = new Set<string>();
+  for (let index = 0; index < count; index += 1) {
+    const existing = ids[index];
+    if (!existing || seen.has(existing)) {
+      ids[index] = newId('path');
+      changed = true;
+    }
+    seen.add(ids[index]);
+  }
+  if (ids.length > count) {
+    ids.length = count;
+    changed = true;
+  }
+
+  const sourceMeta = track.pathMeta ?? {};
+  const meta: Record<string, PathMeta> = {};
+  ids.forEach((id, index) => {
+    const normalized = normalizePathMeta(sourceMeta[id], index);
+    const existing = sourceMeta[id];
+    meta[id] = existing && samePathMeta(existing, normalized) ? existing : normalized;
+    if (!existing || !samePathMeta(existing, normalized)) changed = true;
+  });
+  if (Object.keys(sourceMeta).length !== Object.keys(meta).length) changed = true;
+
+  if (!changed) return track;
+  return { ...track, pathIds: ids, pathMeta: meta };
+}
+
+export function pathIdAt(track: Track, index: number): string | null {
+  return track.pathIds?.[index] ?? null;
+}
+
+export function pathMetaAt(track: Track, index: number): PathMeta | null {
+  const id = pathIdAt(track, index);
+  return id ? track.pathMeta?.[id] ?? null : null;
+}
+
+export function pathMetaById(track: Track, id: string): PathMeta | null {
+  return track.pathMeta?.[id] ?? null;
+}
+
+export function pathIsVisible(track: Track, index: number): boolean {
+  return pathMetaAt(track, index)?.visible ?? true;
+}
+
+export function pathIsLocked(track: Track, index: number): boolean {
+  return pathMetaAt(track, index)?.locked ?? false;
+}
+
+export function setPathMeta(track: Track, index: number, patch: Partial<PathMeta>): Track {
+  const withData = ensurePathData(track);
+  const id = withData.pathIds?.[index];
+  const current = id ? withData.pathMeta?.[id] : null;
+  if (!id || !current) return withData;
+  const normalized = normalizePathMeta({ ...current, ...patch }, index);
+  if (samePathMeta(current, normalized)) return withData;
+  return { ...withData, pathMeta: { ...withData.pathMeta, [id]: normalized } };
+}
+
+export function renamePath(track: Track, index: number, name: string): Track {
+  return setPathMeta(track, index, { name });
+}
+
+export function setPathVisible(track: Track, index: number, visible: boolean): Track {
+  return setPathMeta(track, index, { visible });
+}
+
+export function setPathLocked(track: Track, index: number, locked: boolean): Track {
+  return setPathMeta(track, index, { locked });
+}
+
+export function setPathLeg(track: Track, index: number, legId: string | null): Track {
+  return setPathMeta(track, index, { legId });
+}
+
+export function movePathOrder(track: Track, from: number, to: number): Track {
+  if (from === to || from < 0 || from >= track.segments.length) return track;
+  const target = Math.max(0, Math.min(track.segments.length - 1, to));
+  if (target === from) return track;
+  const next = cloneTrack(track);
+  const move = <T>(items: T[] | undefined) => {
+    if (!items) return;
+    const [item] = items.splice(from, 1);
+    items.splice(target, 0, item);
+  };
+  move(next.segments);
+  move(next.pathColors);
+  move(next.pathIds);
+  return next;
+}
+
+export function removePath(track: Track, index: number): Track {
+  if (index < 0 || index >= track.segments.length) return track;
+  const next = cloneTrack(track);
+  const id = next.pathIds?.[index];
+  next.segments.splice(index, 1);
+  next.pathColors?.splice(index, 1);
+  next.pathIds?.splice(index, 1);
+  if (id && next.pathMeta) delete next.pathMeta[id];
+  return next;
+}
+
+/** Duplicate a track while assigning fresh path ids, e.g. for a layer copy. */
+export function duplicateTrack(track: Track): Track {
+  const next = cloneTrack(track);
+  if (!next.pathIds) return next;
+  const sourceIds = [...next.pathIds];
+  const sourceMeta = next.pathMeta;
+  next.pathIds = sourceIds.map(() => newId('path'));
+  if (sourceMeta) {
+    next.pathMeta = {};
+    next.pathIds.forEach((id, index) => {
+      const oldId = sourceIds[index];
+      next.pathMeta![id] = sourceMeta[oldId] ? { ...sourceMeta[oldId] } : defaultPathMeta(index);
+    });
+  }
+  return next;
 }
 
 function baseColorIndex(baseColor: string): number {
@@ -67,8 +234,11 @@ export function allPoints(track: Track): TrackPoint[] {
 
 export function cloneTrack(track: Track): Track {
   return {
+    ...track,
     segments: track.segments.map((segment) => segment.map((point) => ({ ...point }))),
     pathColors: track.pathColors?.map((color) => color),
+    pathIds: track.pathIds ? [...track.pathIds] : undefined,
+    pathMeta: clonePathMetaMap(track.pathMeta),
   };
 }
 
@@ -123,6 +293,55 @@ export function isContiguousRange(vertices: VertexRef[]): boolean {
   return sorted[sorted.length - 1].index - sorted[0].index + 1 === sorted.length;
 }
 
+interface PathEntry {
+  segment: TrackSegment;
+  sourceIndex: number;
+  freshId?: boolean;
+}
+
+/** Rebuild a track from ordered segments while carrying path colors, ids and metadata. */
+function buildTrack(track: Track, entries: PathEntry[]): Track {
+  const pathColors = track.pathColors
+    ? entries.map(
+        (entry) =>
+          track.pathColors?.[entry.sourceIndex] ??
+          LAYER_COLORS[entry.sourceIndex % LAYER_COLORS.length],
+      )
+    : undefined;
+  const pathIds = track.pathIds
+    ? entries.map(
+        (entry) =>
+          (!entry.freshId ? track.pathIds?.[entry.sourceIndex] : undefined) ?? newId('path'),
+      )
+    : undefined;
+  let pathMeta: Record<string, PathMeta> | undefined;
+  if (pathIds && track.pathMeta) {
+    pathMeta = {};
+    entries.forEach((entry, index) => {
+      const sourceId = track.pathIds?.[entry.sourceIndex];
+      const sourceMeta = sourceId ? track.pathMeta?.[sourceId] : undefined;
+      pathMeta![pathIds[index]] = sourceMeta
+        ? { ...sourceMeta }
+        : defaultPathMeta(entry.sourceIndex);
+    });
+  }
+  return {
+    segments: entries.map((entry) => entry.segment),
+    ...(pathColors ? { pathColors } : {}),
+    ...(pathIds ? { pathIds } : {}),
+    ...(pathMeta ? { pathMeta } : {}),
+  };
+}
+
+/** Remove one path from a cloned track, including its id, color and metadata. */
+function dropPathData(track: Track, index: number): void {
+  const id = track.pathIds?.[index];
+  track.segments.splice(index, 1);
+  track.pathColors?.splice(index, 1);
+  track.pathIds?.splice(index, 1);
+  if (id && track.pathMeta) delete track.pathMeta[id];
+}
+
 export function deleteSelection(track: Track, vertices: VertexRef[]): Track {
   const sorted = uniqueSortedRefs(vertices);
   if (sorted.length === 0) return cloneTrack(track);
@@ -132,20 +351,15 @@ export function deleteSelection(track: Track, vertices: VertexRef[]): Track {
     set.add(vertex.index);
     grouped.set(vertex.segment, set);
   }
-  const segments: TrackSegment[] = [];
-  const colors: string[] = [];
-  const hasColors = Boolean(track.pathColors);
+  const entries: PathEntry[] = [];
   track.segments.forEach((segment, segmentIndex) => {
     const removed = grouped.get(segmentIndex);
     const kept = removed
       ? segment.filter((_, index) => !removed.has(index)).map((point) => ({ ...point }))
       : segment.map((point) => ({ ...point }));
-    if (kept.length >= 2) {
-      segments.push(kept);
-      if (hasColors) colors.push(track.pathColors?.[segmentIndex] ?? LAYER_COLORS[segmentIndex % LAYER_COLORS.length]);
-    }
+    if (kept.length >= 2) entries.push({ segment: kept, sourceIndex: segmentIndex });
   });
-  return hasColors ? { segments, pathColors: colors } : { segments };
+  return buildTrack(track, entries);
 }
 
 export function moveVertex(track: Track, ref: VertexRef, lat: number, lng: number): Track {
@@ -197,8 +411,10 @@ export function subdivideLongSegments(
 ): { track: Track; inserted: number } {
   const limit = Math.max(1, maxDistanceMeters);
   let inserted = 0;
-  const segments = track.segments.map((segment) => {
-    if (segment.length < 2) return segment.map((point) => ({ ...point }));
+  const entries: PathEntry[] = track.segments.map((segment, sourceIndex) => {
+    if (segment.length < 2) {
+      return { segment: segment.map((point) => ({ ...point })), sourceIndex };
+    }
     const result: TrackSegment = [{ ...segment[0] }];
     for (let index = 1; index < segment.length; index += 1) {
       const from = segment[index - 1];
@@ -210,79 +426,62 @@ export function subdivideLongSegments(
       }
       result.push({ ...to });
     }
-    return result;
+    return { segment: result, sourceIndex };
   });
-  return {
-    track: { segments, pathColors: track.pathColors?.map((color) => color) },
-    inserted,
-  };
+  return { track: buildTrack(track, entries), inserted };
 }
 
 export function splitTrack(track: Track, ref: VertexRef): { first: Track; second: Track } {
-  const before: TrackSegment[] = [];
-  const after: TrackSegment[] = [];
-  const beforeColors: string[] = [];
-  const afterColors: string[] = [];
-  const hasColors = Boolean(track.pathColors);
-  const colorOf = (index: number) => track.pathColors?.[index] ?? LAYER_COLORS[index % LAYER_COLORS.length];
+  const before: PathEntry[] = [];
+  const after: PathEntry[] = [];
   let splitSegmentDone = false;
   track.segments.forEach((segment, segmentIndex) => {
     if (splitSegmentDone) {
-      after.push(segment.map((point) => ({ ...point })));
-      if (hasColors) afterColors.push(colorOf(segmentIndex));
+      after.push({ segment: segment.map((point) => ({ ...point })), sourceIndex: segmentIndex });
       return;
     }
     if (segmentIndex < ref.segment) {
-      before.push(segment.map((point) => ({ ...point })));
-      if (hasColors) beforeColors.push(colorOf(segmentIndex));
+      before.push({ segment: segment.map((point) => ({ ...point })), sourceIndex: segmentIndex });
       return;
     }
     if (segmentIndex > ref.segment) {
       splitSegmentDone = true;
-      after.push(segment.map((point) => ({ ...point })));
-      if (hasColors) afterColors.push(colorOf(segmentIndex));
+      after.push({ segment: segment.map((point) => ({ ...point })), sourceIndex: segmentIndex });
       return;
     }
     const cut = Math.min(segment.length - 1, Math.max(0, ref.index));
     const firstPart = segment.slice(0, cut + 1).map((point) => ({ ...point }));
     const secondPart = segment.slice(cut).map((point) => ({ ...point }));
     if (firstPart.length >= 2) {
-      before.push(firstPart);
-      if (hasColors) beforeColors.push(colorOf(segmentIndex));
+      before.push({ segment: firstPart, sourceIndex: segmentIndex });
     }
     if (secondPart.length >= 2) {
-      after.push(secondPart);
-      if (hasColors) afterColors.push(colorOf(segmentIndex));
+      after.push({ segment: secondPart, sourceIndex: segmentIndex, freshId: true });
     }
     splitSegmentDone = true;
   });
-  return {
-    first: hasColors ? { segments: before, pathColors: beforeColors } : { segments: before },
-    second: hasColors ? { segments: after, pathColors: afterColors } : { segments: after },
-  };
+  return { first: buildTrack(track, before), second: buildTrack(track, after) };
 }
 
 export function reverseTrack(track: Track): Track {
-  return {
-    segments: [...track.segments]
-      .reverse()
-      .map((segment) => [...segment].reverse().map((point) => ({ ...point }))),
-    pathColors: track.pathColors ? [...track.pathColors].reverse() : undefined,
-  };
+  const entries: PathEntry[] = [...track.segments]
+    .reverse()
+    .map((segment, index) => ({
+      segment: [...segment].reverse().map((point) => ({ ...point })),
+      sourceIndex: track.segments.length - 1 - index,
+    }));
+  return buildTrack(track, entries);
 }
 
 export function simplifyTrack(track: Track, toleranceMeters: number): Track {
-  const segments: TrackSegment[] = [];
-  const colors: string[] = [];
-  const hasColors = Boolean(track.pathColors);
-  track.segments.forEach((segment, index) => {
+  const entries: PathEntry[] = [];
+  track.segments.forEach((segment, sourceIndex) => {
     const simplified = simplifySegment(segment, toleranceMeters).map((point) => ({ ...point }));
     if (simplified.length >= 2) {
-      segments.push(simplified);
-      if (hasColors) colors.push(track.pathColors?.[index] ?? LAYER_COLORS[index % LAYER_COLORS.length]);
+      entries.push({ segment: simplified, sourceIndex });
     }
   });
-  return hasColors ? { segments, pathColors: colors } : { segments };
+  return buildTrack(track, entries);
 }
 
 export interface OpenEnd {
@@ -375,9 +574,16 @@ export function continueFromAnchor(
 export function appendNewSegment(track: Track, points: TrackPoint[], color?: string): Track {
   const next = cloneTrack(track);
   if (points.length < 2) return next;
+  const pathIndex = next.segments.length;
   next.segments.push(points.map((point) => ({ ...point })));
   if (next.pathColors) {
     next.pathColors.push(color ?? LAYER_COLORS[next.pathColors.length % LAYER_COLORS.length]);
+  }
+  if (next.pathIds) {
+    const id = newId('path');
+    next.pathIds.push(id);
+    next.pathMeta ??= {};
+    next.pathMeta[id] = defaultPathMeta(pathIndex);
   }
   return next;
 }
@@ -568,7 +774,6 @@ export function findPathOverlaps(track: Track, toleranceMeters = PATH_POINT_TOLE
 /** Merge end-overlapping or duplicate-contained paths, removing duplicate overlap points. */
 export function mergeOverlappingPaths(track: Track, toleranceMeters = PATH_POINT_TOLERANCE_METERS): PathMergeResult {
   const next = cloneTrack(track);
-  const colors = next.pathColors ? [...next.pathColors] : null;
   let merges = 0;
   let changed = true;
 
@@ -582,15 +787,13 @@ export function mergeOverlappingPaths(track: Track, toleranceMeters = PATH_POINT
         if (B.length < 2) continue;
 
         if (isPathContained(A, B, toleranceMeters)) {
-          next.segments.splice(a, 1);
-          if (colors) colors.splice(a, 1);
+          dropPathData(next, a);
           merges += 1;
           changed = true;
           break outer;
         }
         if (isPathContained(B, A, toleranceMeters)) {
-          next.segments.splice(b, 1);
-          if (colors) colors.splice(b, 1);
+          dropPathData(next, b);
           merges += 1;
           changed = true;
           break outer;
@@ -599,8 +802,7 @@ export function mergeOverlappingPaths(track: Track, toleranceMeters = PATH_POINT
         const overlap = tryEndOverlap(A, B, toleranceMeters);
         if (overlap) {
           next.segments[a] = overlap.merged;
-          next.segments.splice(b, 1);
-          if (colors) colors.splice(b, 1);
+          dropPathData(next, b);
           merges += 1;
           changed = true;
           break outer;
@@ -609,7 +811,7 @@ export function mergeOverlappingPaths(track: Track, toleranceMeters = PATH_POINT
     }
   }
 
-  return { track: colors ? { ...next, pathColors: colors } : next, merges };
+  return { track: next, merges };
 }
 
 /** Merge every pair of open paths whose endpoints touch. Interior attachments stay separate. */
@@ -620,7 +822,6 @@ export function mergeCoincidentPaths(track: Track, toleranceMeters = PATH_POINT_
 /** Merge endpoint pairs from nearest to farthest, capped by the gap limit. */
 export function mergeNearbyPaths(track: Track, maxGapMeters = 50): PathMergeResult {
   const next = cloneTrack(track);
-  const colors = next.pathColors ? [...next.pathColors] : null;
   let merges = 0;
 
   while (true) {
@@ -656,12 +857,11 @@ export function mergeNearbyPaths(track: Track, maxGapMeters = 50): PathMergeResu
       best.otherSide,
       best.distance <= PATH_POINT_TOLERANCE_METERS,
     );
-    next.segments.splice(best.otherIndex, 1);
-    if (colors) colors.splice(best.otherIndex, 1);
+    dropPathData(next, best.otherIndex);
     merges += 1;
   }
 
-  return { track: colors ? { ...next, pathColors: colors } : next, merges };
+  return { track: next, merges };
 }
 
 /** Apply a drawn path, extending a head/tail anchor or adding a new path, then merge the clicked end anchor. */
@@ -691,8 +891,7 @@ export function applyDrawnPath(
       const baseSide: 'start' | 'end' = anchor ? (anchor.end === 'end' ? 'end' : 'start') : 'end';
       const merged = mergePathPair(base, other, baseSide, endAnchor.end);
       next.segments[pathIndex] = merged;
-      next.segments.splice(endAnchor.segment, 1);
-      if (next.pathColors) next.pathColors.splice(endAnchor.segment, 1);
+      dropPathData(next, endAnchor.segment);
       if (endAnchor.segment < pathIndex) pathIndex -= 1;
       merges = 1;
       closed = isClosedSegment(merged);
