@@ -9,6 +9,8 @@ interface LayerDetailsProps {
   stats: LayerStats | null;
   selection: Selection | null;
   canSplit: boolean;
+  effectiveLocked: boolean;
+  groupLocked: boolean;
   onSplit: () => void;
   onSelectAll: () => void;
   onReverse: () => void;
@@ -42,7 +44,7 @@ export function LayerDetails(props: LayerDetailsProps) {
       </div>
     );
   }
-  const locked = layer.locked;
+  const locked = props.effectiveLocked;
   const hasLockedPaths = props.pathLockedCount > 0;
   return (
     <div className="space-y-3">
@@ -56,7 +58,7 @@ export function LayerDetails(props: LayerDetailsProps) {
               locked ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'
             }`}
           >
-            {locked ? '已锁定' : '可编辑'}
+            {layer.locked ? '已锁定' : props.groupLocked ? '组锁定' : '可编辑'}
           </span>
         </div>
         <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">

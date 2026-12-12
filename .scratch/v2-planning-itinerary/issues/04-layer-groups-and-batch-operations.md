@@ -3,7 +3,7 @@
 **Roadmap:** V2-A
 **Priority:** P1
 **Blocked by:** 01.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -45,4 +45,6 @@
 - Firefox：组透明度与批量操作。
 
 ## Comments
+
+- 2026-12-12：完成单层图层组、组显隐/锁定/透明度聚合、移入/移出、删除组（默认保留成员）、Ctrl/Cmd/Shift 批量选择与批量显隐/锁定/删除/移组、搜索。批量操作各 1 个撤销步骤；地图与编辑入口统一使用 effective 显隐/锁定/透明度。`V2-A7` 的“同时删除成员入回收站”待 ticket 10 接线；当前为直接删除+可撤销。新增 5 个 domain 单测与 3 个 Playwright 用例；Chromium 30 例、Firefox 4 例子集、构建全通过。
 

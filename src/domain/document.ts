@@ -297,6 +297,139 @@ export function setLayerOpacity(doc: PlanDocument, layerId: string, opacity: num
   return updateLayer(doc, layerId, (layer) => ({ ...layer, opacity: clamped }));
 }
 
+export function layersInGroup(doc: PlanDocument, groupId: string | null): TrackLayer[] {
+  if (groupId === null) return doc.layers.filter((layer) => !layer.groupId);
+  return doc.layers.filter((layer) => layer.groupId === groupId);
+}
+
+export function layerGroup(doc: PlanDocument, layer: TrackLayer): LayerGroup | null {
+  if (!layer.groupId || !doc.groups) return null;
+  return doc.groups.find((group) => group.id === layer.groupId) ?? null;
+}
+
+export function effectiveLayerVisible(doc: PlanDocument, layer: TrackLayer): boolean {
+  const group = layerGroup(doc, layer);
+  return layer.visible && (group?.visible ?? true);
+}
+
+export function effectiveLayerLocked(doc: PlanDocument, layer: TrackLayer): boolean {
+  const group = layerGroup(doc, layer);
+  return layer.locked || (group?.locked ?? false);
+}
+
+export function effectiveLayerOpacity(doc: PlanDocument, layer: TrackLayer): number {
+  const group = layerGroup(doc, layer);
+  return layer.opacity * (group?.opacity ?? 1);
+}
+
+export function addGroup(doc: PlanDocument, name?: string): PlanDocument {
+  const groups = doc.groups ?? [];
+  const group: LayerGroup = {
+    id: newId('group'),
+    name: name?.trim() || `分组 ${groups.length + 1}`,
+    collapsed: false,
+    visible: true,
+    locked: false,
+    opacity: 1,
+  };
+  return touch({ ...doc, groups: [...groups, group] });
+}
+
+export function updateGroup(
+  doc: PlanDocument,
+  groupId: string,
+  patch: Partial<Omit<LayerGroup, 'id'>>,
+): PlanDocument {
+  if (!doc.groups) return doc;
+  const index = doc.groups.findIndex((group) => group.id === groupId);
+  if (index === -1) return doc;
+  const current = doc.groups[index];
+  const next: LayerGroup = {
+    ...current,
+    ...patch,
+    name: patch.name?.trim() || current.name,
+  };
+  if (
+    next.name === current.name &&
+    next.collapsed === current.collapsed &&
+    next.visible === current.visible &&
+    next.locked === current.locked &&
+    next.opacity === current.opacity
+  ) {
+    return doc;
+  }
+  const groups = [...doc.groups];
+  groups[index] = next;
+  return touch({ ...doc, groups });
+}
+
+export function setGroupName(doc: PlanDocument, groupId: string, name: string): PlanDocument {
+  return updateGroup(doc, groupId, { name });
+}
+
+export function setGroupCollapsed(doc: PlanDocument, groupId: string, collapsed: boolean): PlanDocument {
+  return updateGroup(doc, groupId, { collapsed });
+}
+
+export function setGroupVisible(doc: PlanDocument, groupId: string, visible: boolean): PlanDocument {
+  return updateGroup(doc, groupId, { visible });
+}
+
+export function setGroupLocked(doc: PlanDocument, groupId: string, locked: boolean): PlanDocument {
+  return updateGroup(doc, groupId, { locked });
+}
+
+export function setGroupOpacity(doc: PlanDocument, groupId: string, opacity: number): PlanDocument {
+  const clamped = Math.min(1, Math.max(0.1, opacity));
+  return updateGroup(doc, groupId, { opacity: clamped });
+}
+
+export function moveLayerToGroup(
+  doc: PlanDocument,
+  layerId: string,
+  groupId: string | null,
+): PlanDocument {
+  const layer = doc.layers.find((item) => item.id === layerId);
+  if (!layer) return doc;
+  if (groupId && !doc.groups?.some((group) => group.id === groupId)) return doc;
+  const nextGroupId = groupId ?? null;
+  if ((layer.groupId ?? null) === nextGroupId) return doc;
+  return touch({
+    ...doc,
+    layers: doc.layers.map((item) => (item.id === layerId ? { ...item, groupId: nextGroupId } : item)),
+  });
+}
+
+export function removeGroup(
+  doc: PlanDocument,
+  groupId: string,
+  deleteLayers = false,
+): PlanDocument {
+  if (!doc.groups?.some((group) => group.id === groupId)) return doc;
+  const memberIndices = doc.layers
+    .map((layer, index) => (layer.groupId === groupId ? index : -1))
+    .filter((index) => index >= 0);
+  let layers = doc.layers;
+  let activeLayerId = doc.activeLayerId;
+  if (deleteLayers && memberIndices.length > 0) {
+    layers = doc.layers.filter((layer) => layer.groupId !== groupId);
+    if (activeLayerId && !layers.some((layer) => layer.id === activeLayerId)) {
+      const firstRemoved = memberIndices[0];
+      activeLayerId = layers[firstRemoved]?.id ?? layers[firstRemoved - 1]?.id ?? null;
+    }
+  } else {
+    layers = doc.layers.map((layer) =>
+      layer.groupId === groupId ? { ...layer, groupId: null } : layer,
+    );
+  }
+  return touch({
+    ...doc,
+    groups: doc.groups.filter((group) => group.id !== groupId),
+    layers,
+    activeLayerId,
+  });
+}
+
 export function setActiveLayer(doc: PlanDocument, layerId: string | null): PlanDocument {
   if (layerId && !doc.layers.some((layer) => layer.id === layerId)) return doc;
   return { ...doc, activeLayerId: layerId };

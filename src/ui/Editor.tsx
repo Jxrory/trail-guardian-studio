@@ -12,17 +12,26 @@ import type {
   TrackPoint,
 } from '../domain/types';
 import {
+  addGroup,
   addLayer,
   addPoi,
+  effectiveLayerLocked,
   applyCorrectionToLayer,
   createLayer,
   duplicateLayer,
   layersFromImportedFile,
   layerBounds,
   nextColor,
+  moveLayerToGroup,
+  removeGroup,
   removeLayer,
   removePoi,
   reorderLayer,
+  setGroupCollapsed,
+  setGroupLocked,
+  setGroupName,
+  setGroupOpacity,
+  setGroupVisible,
   setLayerColor,
   setLayerLocked,
   setLayerName,
@@ -200,6 +209,10 @@ export function Editor({
     for (const index of indices) assertPathEditable(track, index);
   };
 
+  const assertLayerEditable = (layer: TrackLayer) => {
+    if (effectiveLayerLocked(doc, layer)) throw new LayerLockedError(layer.id);
+  };
+
   const zoomToLayer = (layerId: string) => {
     const layer = doc.layers.find((item) => item.id === layerId);
     if (!layer || !map) return;
@@ -227,6 +240,10 @@ export function Editor({
     endAnchor: DrawAnchor | null,
   ) => {
     if (drawTarget === 'current' && active) {
+      if (effectiveLayerLocked(doc, active)) {
+        notify('活动图层或所在组已锁定，解锁后才能绘制');
+        return;
+      }
       for (const candidate of [anchor, endAnchor]) {
         if (!candidate) continue;
         const layer = doc.layers.find((item) => item.id === candidate.layerId);
@@ -311,6 +328,7 @@ export function Editor({
     guard(() => {
       const layer = doc.layers.find((item) => item.id === selection.layerId);
       if (layer) {
+        assertLayerEditable(layer);
         assertPathsEditable(
           layer.track,
           [...new Set(selection.vertices.map((vertex) => vertex.segment))],
@@ -343,10 +361,10 @@ export function Editor({
   const paste = () => {
     if (!clipboard) return;
     const clipboardPoints = clipboard.segments.reduce((total, segment) => total + segment.length, 0);
-    const targetLayer = active && !active.locked ? active : null;
+    const targetLayer = active && !effectiveLayerLocked(doc, active) ? active : null;
     if (!targetLayer) {
-      if (active?.locked) {
-        notify('活动图层已锁定，无法粘贴');
+      if (active && effectiveLayerLocked(doc, active)) {
+        notify('活动图层或所在组已锁定，无法粘贴');
         return;
       }
       const merged = mergeCoincidentPaths({
@@ -396,6 +414,7 @@ export function Editor({
       return;
     }
     guard(() => {
+      assertLayerEditable(active);
       assertPathEditable(active.track, range.segment);
       const { first, second } = splitTrack(active.track, { segment: range.segment, index: range.start });
       if (second.segments.length === 0) {
@@ -418,6 +437,7 @@ export function Editor({
   const simplify = () => {
     if (!active) return;
     guard(() => {
+      assertLayerEditable(active);
       assertPathsEditable(active.track);
       commit((current) => updateLayerTrack(current, active.id, (track) => simplifyTrack(track, simplifyTolerance)));
       setSimplifyOpen(false);
@@ -428,6 +448,7 @@ export function Editor({
   const subdivide = () => {
     if (!active) return;
     guard(() => {
+      assertLayerEditable(active);
       assertPathsEditable(active.track);
       let inserted = 0;
       commit((current) =>
@@ -445,6 +466,7 @@ export function Editor({
   const correct = (correction: Correction) => {
     if (!active || correction === 'none') return;
     guard(() => {
+      assertLayerEditable(active);
       assertPathsEditable(active.track);
       commit((current) => applyCorrectionToLayer(current, active.id, correction));
       notify('已完成坐标纠偏');
@@ -719,6 +741,51 @@ export function Editor({
               commit((current) => addLayer(current, layer));
             }}
             onImport={() => document.getElementById('editor-import-input')?.click()}
+            onCreateGroup={() => commit((current) => addGroup(current))}
+            onGroupRename={(groupId, name) => commit((current) => setGroupName(current, groupId, name))}
+            onGroupCollapsed={(groupId, collapsed) =>
+              commit((current) => setGroupCollapsed(current, groupId, collapsed))
+            }
+            onGroupVisible={(groupId, visible) =>
+              commit((current) => setGroupVisible(current, groupId, visible))
+            }
+            onGroupLocked={(groupId, locked) =>
+              commit((current) => setGroupLocked(current, groupId, locked))
+            }
+            onGroupOpacity={(groupId, opacity) =>
+              commit((current) => setGroupOpacity(current, groupId, opacity))
+            }
+            onGroupDelete={(groupId, deleteLayers) =>
+              commit((current) => removeGroup(current, groupId, deleteLayers))
+            }
+            onMoveLayerToGroup={(layerId, groupId) =>
+              commit((current) => moveLayerToGroup(current, layerId, groupId))
+            }
+            onBatchVisible={(layerIds, visible) =>
+              commit((current) =>
+                layerIds.reduce((next, layerId) => setLayerVisible(next, layerId, visible), current),
+              )
+            }
+            onBatchLocked={(layerIds, locked) =>
+              commit((current) =>
+                layerIds.reduce((next, layerId) => setLayerLocked(next, layerId, locked), current),
+              )
+            }
+            onBatchDelete={(layerIds) => {
+              if (layerIds.length === 0) return;
+              if (!window.confirm(`删除选中的 ${layerIds.length} 个图层？轨迹与标注点会一并删除。`)) return;
+              commit((current) =>
+                layerIds.reduce((next, layerId) => removeLayer(next, layerId), current),
+              );
+            }}
+            onBatchMoveToGroup={(layerIds, groupId) =>
+              commit((current) =>
+                layerIds.reduce(
+                  (next, layerId) => moveLayerToGroup(next, layerId, groupId),
+                  current,
+                ),
+              )
+            }
           />
           <div className="border-t border-slate-800 p-2">
             <ProfileChart
@@ -751,8 +818,8 @@ export function Editor({
                 notify('请先选择一个活动图层');
                 return;
               }
-              if (active.locked) {
-                notify('活动图层已锁定，解锁后才能添加标注点');
+              if (effectiveLayerLocked(doc, active)) {
+                notify('活动图层或所在组已锁定，解锁后才能添加标注点');
                 return;
               }
               setPoiDialog({ mode: 'add', lat, lng });
@@ -761,8 +828,8 @@ export function Editor({
               const layer = doc.layers.find((item) => item.id === layerId);
               const poi = layer?.pois.find((item) => item.id === poiId);
               if (!poi || !layer) return;
-              if (layer.locked) {
-                notify('该图层已锁定，解锁后才能编辑标注点');
+              if (effectiveLayerLocked(doc, layer)) {
+                notify('该图层或所在组已锁定，解锁后才能编辑标注点');
                 return;
               }
               setPoiDialog({ mode: 'edit', poi });
@@ -770,7 +837,10 @@ export function Editor({
             onMoveVertex={(layerId, vertex, lat, lng) => {
               guard(() => {
                 const layer = doc.layers.find((item) => item.id === layerId);
-                if (layer) assertPathEditable(layer.track, vertex.segment);
+                if (layer) {
+                  assertLayerEditable(layer);
+                  assertPathEditable(layer.track, vertex.segment);
+                }
                 commit((current) =>
                   updateLayerTrack(current, layerId, (track) => moveVertex(track, vertex, lat, lng)),
                 );
@@ -782,7 +852,10 @@ export function Editor({
             onInsertVertexAt={(layerId, segment, index, fraction) => {
               guard(() => {
                 const layer = doc.layers.find((item) => item.id === layerId);
-                if (layer) assertPathEditable(layer.track, segment);
+                if (layer) {
+                  assertLayerEditable(layer);
+                  assertPathEditable(layer.track, segment);
+                }
                 commit((current) =>
                   updateLayerTrack(current, layerId, (track) => {
                     const inserted = insertPointAtFraction(track, segment, index, fraction);
@@ -819,6 +892,11 @@ export function Editor({
             stats={stats}
             selection={selection}
             canSplit={Boolean(range && active && !pathIsLocked(active.track, range.segment))}
+            effectiveLocked={active ? effectiveLayerLocked(doc, active) : false}
+            groupLocked={Boolean(
+              active?.groupId &&
+                doc.groups?.find((group) => group.id === active.groupId)?.locked,
+            )}
             pathLockedCount={pathLockedCount}
             onPathSelect={(index) => {
               if (!active) return;
@@ -852,6 +930,7 @@ export function Editor({
             onReverse={() => {
               if (!active) return;
               guard(() => {
+                assertLayerEditable(active);
                 assertPathsEditable(active.track);
                 commit((current) => updateLayerTrack(current, active.id, (track) => reverseTrack(track)));
               });
@@ -866,6 +945,10 @@ export function Editor({
             }}
             onJoin={() => {
               if (!active) return;
+              if (effectiveLayerLocked(doc, active)) {
+                notify('图层或所在组已锁定，请先解锁后再合并');
+                return;
+              }
               if (pathLockedCount > 0) {
                 notify('图层中存在锁定路径，请先解锁后再合并');
                 return;
@@ -899,6 +982,10 @@ export function Editor({
             }}
             onClear={() => {
               if (!active) return;
+              if (effectiveLayerLocked(doc, active)) {
+                notify('图层或所在组已锁定，请先解锁后再清空');
+                return;
+              }
               if (pathLockedCount > 0) {
                 notify('图层中存在锁定路径，请先解锁后再清空');
                 return;

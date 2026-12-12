@@ -2,6 +2,7 @@ import L from 'leaflet';
 import { DARK_MAP_BACKGROUND, POI_META } from '../domain/constants';
 import type { PlanDocument, Poi, Selection, TrackPoint, VertexRef } from '../domain/types';
 import { pathColorAt, pathIsVisible } from '../domain/track';
+import { effectiveLayerOpacity, effectiveLayerVisible } from '../domain/document';
 
 export interface BoxPreview {
   start: L.LatLng;
@@ -111,9 +112,11 @@ export class TrackCanvasLayer extends L.Layer {
     if (!state.doc) return;
     const zoom = map.getZoom();
 
-    const layers = [...state.doc.layers].reverse().filter((layer) => layer.visible);
+    const layers = [...state.doc.layers]
+      .reverse()
+      .filter((layer) => effectiveLayerVisible(state.doc!, layer));
     for (const layer of layers) {
-      context.globalAlpha = layer.opacity;
+      context.globalAlpha = effectiveLayerOpacity(state.doc!, layer);
       layer.track.segments.forEach((segment, segmentIndex) => {
         if (!pathIsVisible(layer.track, segmentIndex)) return;
         const color = pathColorAt(layer.track, segmentIndex, layer.color);
@@ -126,7 +129,7 @@ export class TrackCanvasLayer extends L.Layer {
 
     if (state.selection) {
       const selectedLayer = state.doc.layers.find((layer) => layer.id === state.selection?.layerId);
-      if (selectedLayer) {
+      if (selectedLayer && effectiveLayerVisible(state.doc, selectedLayer)) {
         const visibleSelection = {
           ...state.selection,
           vertices: state.selection.vertices.filter((vertex) =>
@@ -145,7 +148,12 @@ export class TrackCanvasLayer extends L.Layer {
     const activePointCount = active
       ? active.track.segments.reduce((total, segment) => total + segment.length, 0)
       : 0;
-    if (active && zoom >= 13 && (zoom >= 16 || activePointCount <= 5000)) {
+    if (
+      active &&
+      effectiveLayerVisible(state.doc, active) &&
+      zoom >= 13 &&
+      (zoom >= 16 || activePointCount <= 5000)
+    ) {
       active.track.segments.forEach((segment, segmentIndex) => {
         if (!pathIsVisible(active.track, segmentIndex)) return;
         for (let index = 0; index < segment.length; index += 1) {
@@ -404,7 +412,7 @@ export class TrackCanvasLayer extends L.Layer {
     const zoom = map.getZoom();
 
     const active = state.doc.layers.find((layer) => layer.id === state.doc?.activeLayerId);
-    if (active && active.visible && zoom >= 13) {
+    if (active && effectiveLayerVisible(state.doc, active) && zoom >= 13) {
       for (let segmentIndex = 0; segmentIndex < active.track.segments.length; segmentIndex += 1) {
         if (!pathIsVisible(active.track, segmentIndex)) continue;
         const segment = active.track.segments[segmentIndex];
@@ -418,7 +426,7 @@ export class TrackCanvasLayer extends L.Layer {
     }
 
     for (const layer of state.doc.layers) {
-      if (!layer.visible) continue;
+      if (!effectiveLayerVisible(state.doc, layer)) continue;
       for (const poi of layer.pois) {
         const screen = map.latLngToContainerPoint([poi.lat, poi.lng]);
         if (screenDistance(target, screen) <= tolerance + 2) {
@@ -429,7 +437,7 @@ export class TrackCanvasLayer extends L.Layer {
 
     let best: HitResult | null = null;
     for (const layer of state.doc.layers) {
-      if (!layer.visible) continue;
+      if (!effectiveLayerVisible(state.doc, layer)) continue;
       for (let segmentIndex = 0; segmentIndex < layer.track.segments.length; segmentIndex += 1) {
         if (!pathIsVisible(layer.track, segmentIndex)) continue;
         const segment = layer.track.segments[segmentIndex];
@@ -459,7 +467,7 @@ export class TrackCanvasLayer extends L.Layer {
     const state = this.state;
     if (!map || !state.doc) return [];
     const layer = state.doc.layers.find((item) => item.id === layerId);
-    if (!layer) return [];
+    if (!layer || !effectiveLayerVisible(state.doc, layer)) return [];
     const vertices: VertexRef[] = [];
     layer.track.segments.forEach((segment, segmentIndex) => {
       if (!pathIsVisible(layer.track, segmentIndex)) return;
@@ -474,7 +482,7 @@ export class TrackCanvasLayer extends L.Layer {
     const state = this.state;
     if (!state.doc || points.length < 3) return [];
     const layer = state.doc.layers.find((item) => item.id === layerId);
-    if (!layer) return [];
+    if (!layer || !effectiveLayerVisible(state.doc, layer)) return [];
     const vertices: VertexRef[] = [];
     layer.track.segments.forEach((segment, segmentIndex) => {
       if (!pathIsVisible(layer.track, segmentIndex)) return;

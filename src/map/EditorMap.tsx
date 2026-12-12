@@ -9,6 +9,7 @@ import type {
   TrackPoint,
   VertexRef,
 } from '../domain/types';
+import { effectiveLayerLocked, effectiveLayerVisible } from '../domain/document';
 import { moveVertex, pathIsLocked, pathIsVisible, pathMetaAt, pointAtFraction, trackOpenEnds } from '../domain/track';
 import { simplifySegment } from '../domain/geo';
 import { MapView } from './MapView';
@@ -117,7 +118,7 @@ export function EditorMap(props: EditorMapProps) {
       const target = map.latLngToContainerPoint(latlng);
       let best: { lat: number; lng: number; distance: number } | null = null;
       for (const layer of docRef.current.layers) {
-        if (!layer.visible) continue;
+        if (!effectiveLayerVisible(docRef.current, layer)) continue;
         for (const [segmentIndex, segment] of layer.track.segments.entries()) {
           if (!pathIsVisible(layer.track, segmentIndex)) continue;
           const candidates: Array<{ point: TrackPoint; endpoint: boolean }> = [];
@@ -141,7 +142,7 @@ export function EditorMap(props: EditorMapProps) {
     const findOpenEndCandidates = (latlng: L.LatLng): OpenEndCandidate[] => {
       if (drawTargetRef.current !== 'current') return [];
       const active = activeLayer();
-      if (!active || active.locked) return [];
+      if (!active || effectiveLayerLocked(docRef.current, active)) return [];
       const target = map.latLngToContainerPoint(latlng);
       return trackOpenEnds(active.track)
         .filter(
@@ -335,7 +336,7 @@ export function EditorMap(props: EditorMapProps) {
         drawEndAnchorRef.current = null;
         if (drawTargetRef.current === 'current') {
           const active = activeLayer();
-          if (active?.locked) {
+          if (active && effectiveLayerLocked(docRef.current, active)) {
             propsRef.current.onStatusMessage('该图层已锁定，解锁后才能续画');
             return;
           }
@@ -398,7 +399,7 @@ export function EditorMap(props: EditorMapProps) {
           propsRef.current.onStatusMessage('请先在左侧选择一个图层');
           return;
         }
-        if (active.locked) {
+        if (effectiveLayerLocked(docRef.current, active)) {
           propsRef.current.onStatusMessage('该图层已锁定，解锁后才能加点');
           return;
         }
@@ -468,7 +469,7 @@ export function EditorMap(props: EditorMapProps) {
         drawEndAnchorRef.current = null;
         if (drawTargetRef.current === 'current') {
           const active = activeLayer();
-          if (active?.locked) {
+          if (active && effectiveLayerLocked(docRef.current, active)) {
             propsRef.current.onStatusMessage('该图层已锁定，解锁后才能续画');
             return;
           }
@@ -514,7 +515,7 @@ export function EditorMap(props: EditorMapProps) {
         if (
           active &&
           active.id === hit.layerId &&
-          !active.locked &&
+          !effectiveLayerLocked(docRef.current, active) &&
           !pathIsLocked(active.track, hit.vertex.segment) &&
           !event.originalEvent.shiftKey &&
           !event.originalEvent.ctrlKey &&
@@ -534,7 +535,7 @@ export function EditorMap(props: EditorMapProps) {
       if (currentTool !== 'select') return;
       if (hit?.kind === 'poi') {
         const layerOfPoi = docRef.current.layers.find((item) => item.id === hit.layerId);
-        if (layerOfPoi && !layerOfPoi.locked) {
+        if (layerOfPoi && !effectiveLayerLocked(docRef.current, layerOfPoi)) {
           dragPoiRef.current = {
             layerId: hit.layerId,
             poiId: hit.poi.id,
@@ -648,7 +649,7 @@ export function EditorMap(props: EditorMapProps) {
         const hit = layer.hitTest(event.latlng, 12);
         if (
           active &&
-          !active.locked &&
+          !effectiveLayerLocked(docRef.current, active) &&
           hit?.kind === 'track' &&
           hit.layerId === active.id &&
           !pathIsLocked(active.track, hit.segment)
@@ -769,7 +770,7 @@ export function EditorMap(props: EditorMapProps) {
         if (
           active &&
           active.id === hit.layerId &&
-          !active.locked &&
+          !effectiveLayerLocked(docRef.current, active) &&
           !pathIsLocked(active.track, hit.segment)
         ) {
           const point = pointAtFraction(active.track.segments[hit.segment], hit.index, hit.fraction);
