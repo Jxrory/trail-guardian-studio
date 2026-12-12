@@ -3,7 +3,7 @@
 **Roadmap:** V2-E
 **Priority:** P0
 **Blocked by:** 01, 02, 03.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -43,4 +43,6 @@
 - Firefox：下载与文件名。
 
 ## Comments
+
+- 2026-12-13：完成路径级选择、已选顺序上下移动、每层单独/合并/按行程段 ZIP/按路径 ZIP 四种方式、`{doc}/{layer}/{leg}/{path}/{date}` 文件名模板、隐藏路径默认勾选标记、路径检查确认与 Android 拍平提示（按路径模式不再提示）。新增 5 个 domain 单测与 2 个 Playwright 用例；Chromium 42 例、Firefox 3 例、构建全通过。
 
