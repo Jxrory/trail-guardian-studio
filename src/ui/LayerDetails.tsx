@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { POI_META, POI_TYPES } from '../domain/constants';
-import type { Correction, LayerStats, Poi, Selection, TrackLayer } from '../domain/types';
+import type { Correction, ItineraryLeg, LayerStats, Poi, Selection, TrackLayer } from '../domain/types';
 import { pathColorAt, pathMetaAt, pathStats, type PathCheckResult } from '../domain/track';
 import { formatDateTime, formatDistance } from '../lib/format';
 
@@ -24,6 +24,11 @@ interface LayerDetailsProps {
   onPathVisible: (index: number, visible: boolean) => void;
   onPathLocked: (index: number, locked: boolean) => void;
   onPathMove: (index: number, delta: -1 | 1) => void;
+  onPathLeg: (index: number, legId: string | null) => void;
+  onCreateLeg: () => void;
+  onLegRename: (legId: string, name: string) => void;
+  onLegMove: (legId: string, delta: -1 | 1) => void;
+  onLegDelete: (legId: string) => void;
   pathLockedCount: number;
   pathCheck: PathCheckResult | null;
   onClear: () => void;
@@ -46,6 +51,40 @@ export function LayerDetails(props: LayerDetailsProps) {
   }
   const locked = props.effectiveLocked;
   const hasLockedPaths = props.pathLockedCount > 0;
+  const renderPath = (index: number) => {
+    const segment = layer.track.segments[index];
+    if (!segment) return null;
+    const meta = pathMetaAt(layer.track, index);
+    const legId = meta?.legId && (layer.legs ?? []).some((leg) => leg.id === meta.legId) ? meta.legId : null;
+    return (
+      <PathRow
+        key={layer.track.pathIds?.[index] ?? index}
+        index={index}
+        pointCount={segment.length}
+        active={Boolean(
+          props.selection?.layerId === layer.id &&
+            props.selection.vertices.some((vertex) => vertex.segment === index),
+        )}
+        color={pathColorAt(layer.track, index, layer.color)}
+        name={meta?.name ?? `路径 ${index + 1}`}
+        visible={meta?.visible ?? true}
+        pathLocked={meta?.locked ?? false}
+        layerLocked={locked}
+        canMoveUp={index > 0}
+        canMoveDown={index < layer.track.segments.length - 1}
+        stats={pathStats(layer.track, index)}
+        legs={layer.legs ?? []}
+        legId={legId}
+        onSelect={() => props.onPathSelect(index)}
+        onColor={(color) => props.onPathColor(index, color)}
+        onRename={(name) => props.onPathRename(index, name)}
+        onVisible={(visible) => props.onPathVisible(index, visible)}
+        onLocked={(value) => props.onPathLocked(index, value)}
+        onMove={(delta) => props.onPathMove(index, delta)}
+        onLeg={(value) => props.onPathLeg(index, value)}
+      />
+    );
+  };
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3">
@@ -83,38 +122,61 @@ export function LayerDetails(props: LayerDetailsProps) {
         ) : null}
       </div>
 
-      {layer.track.segments.length > 0 ? (
+      {layer.track.segments.length > 0 || (layer.legs ?? []).length > 0 ? (
         <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3" data-testid="path-colors">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-widest text-slate-400">路径</h3>
-            <span className="text-[10px] text-slate-500">{layer.track.segments.length} 条</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-slate-500">{layer.track.segments.length} 条</span>
+              <button
+                type="button"
+                data-testid="add-leg"
+                onClick={props.onCreateLeg}
+                className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-800"
+              >
+                + 行程段
+              </button>
+            </div>
           </div>
-          <div className="max-h-64 space-y-1 overflow-y-auto pr-1 scrollbar-thin" data-testid="path-list">
-            {layer.track.segments.map((segment, index) => (
-              <PathRow
-                key={layer.track.pathIds?.[index] ?? index}
-                index={index}
-                pointCount={segment.length}
-                active={Boolean(
-                  props.selection?.layerId === layer.id &&
-                    props.selection.vertices.some((vertex) => vertex.segment === index),
-                )}
-                color={pathColorAt(layer.track, index, layer.color)}
-                name={pathMetaAt(layer.track, index)?.name ?? `路径 ${index + 1}`}
-                visible={pathMetaAt(layer.track, index)?.visible ?? true}
-                pathLocked={pathMetaAt(layer.track, index)?.locked ?? false}
-                layerLocked={locked}
-                canMoveUp={index > 0}
-                canMoveDown={index < layer.track.segments.length - 1}
-                stats={pathStats(layer.track, index)}
-                onSelect={() => props.onPathSelect(index)}
-                onColor={(color) => props.onPathColor(index, color)}
-                onRename={(name) => props.onPathRename(index, name)}
-                onVisible={(visible) => props.onPathVisible(index, visible)}
-                onLocked={(value) => props.onPathLocked(index, value)}
-                onMove={(delta) => props.onPathMove(index, delta)}
-              />
-            ))}
+          <div className="max-h-80 space-y-1 overflow-y-auto pr-1 scrollbar-thin" data-testid="path-list">
+            {(layer.legs ?? []).map((leg, legIndex) => {
+              const indices = layer.track.segments
+                .map((_, index) => index)
+                .filter((index) => pathMetaAt(layer.track, index)?.legId === leg.id);
+              return (
+                <div key={leg.id} className="space-y-1" data-testid={`leg-row-${leg.name}`}>
+                  <LegHeader
+                    leg={leg}
+                    count={indices.length}
+                    canMoveUp={legIndex > 0}
+                    canMoveDown={legIndex < (layer.legs ?? []).length - 1}
+                    onRename={(name) => props.onLegRename(leg.id, name)}
+                    onMove={(delta) => props.onLegMove(leg.id, delta)}
+                    onDelete={() => props.onLegDelete(leg.id)}
+                  />
+                  {indices.map((index) => renderPath(index))}
+                </div>
+              );
+            })}
+            {(() => {
+              const unassigned = layer.track.segments
+                .map((_, index) => index)
+                .filter((index) => {
+                  const legId = pathMetaAt(layer.track, index)?.legId ?? null;
+                  return !legId || !(layer.legs ?? []).some((leg) => leg.id === legId);
+                });
+              if (unassigned.length === 0) return null;
+              return (
+                <div className="space-y-1">
+                  {(layer.legs ?? []).length > 0 ? (
+                    <p className="px-1 text-[10px] uppercase tracking-widest text-slate-500" data-testid="unassigned-paths">
+                      未分配 · {unassigned.length}
+                    </p>
+                  ) : null}
+                  {unassigned.map((index) => renderPath(index))}
+                </div>
+              );
+            })()}
           </div>
           <p className="mt-1 text-[10px] text-slate-500">
             路径颜色仅用于网页编辑，不写入 GPX；隐藏路径仍会出现在导出默认选择中。
@@ -281,6 +343,91 @@ export function LayerDetails(props: LayerDetailsProps) {
   );
 }
 
+function LegHeader({
+  leg,
+  count,
+  canMoveUp,
+  canMoveDown,
+  onRename,
+  onMove,
+  onDelete,
+}: {
+  leg: ItineraryLeg;
+  count: number;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onRename: (name: string) => void;
+  onMove: (delta: -1 | 1) => void;
+  onDelete: () => void;
+}) {
+  const [draft, setDraft] = useState(leg.name);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => setDraft(leg.name), [leg.name]);
+  const commit = () => {
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== leg.name) onRename(trimmed);
+    else setDraft(leg.name);
+    setEditing(false);
+  };
+  return (
+    <div className="flex items-center gap-1 rounded bg-slate-800/70 px-1.5 py-1 text-[11px] text-slate-300">
+      {editing ? (
+        <input
+          autoFocus
+          data-testid="leg-name-input"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commit();
+            if (event.key === 'Escape') {
+              setDraft(leg.name);
+              setEditing(false);
+            }
+          }}
+          className="min-w-0 flex-1 rounded border border-slate-600 bg-slate-950 px-1 py-0.5 text-slate-100 outline-none"
+        />
+      ) : (
+        <span
+          data-testid="leg-name"
+          className="min-w-0 flex-1 cursor-text truncate font-medium"
+          title={leg.name}
+          onDoubleClick={() => setEditing(true)}
+        >
+          {leg.name}
+        </span>
+      )}
+      <span className="text-[10px] text-slate-500">{count} 条</span>
+      <button
+        type="button"
+        aria-label="行程段上移"
+        disabled={!canMoveUp}
+        onClick={() => onMove(-1)}
+        className="rounded px-1 text-slate-400 hover:bg-slate-700/60 disabled:opacity-25"
+      >
+        ↑
+      </button>
+      <button
+        type="button"
+        aria-label="行程段下移"
+        disabled={!canMoveDown}
+        onClick={() => onMove(1)}
+        className="rounded px-1 text-slate-400 hover:bg-slate-700/60 disabled:opacity-25"
+      >
+        ↓
+      </button>
+      <button
+        type="button"
+        aria-label="删除行程段"
+        onClick={onDelete}
+        className="rounded px-1 text-rose-300 hover:bg-rose-500/10"
+      >
+        🗑
+      </button>
+    </div>
+  );
+}
+
 function PathRow({
   index,
   pointCount,
@@ -293,12 +440,15 @@ function PathRow({
   canMoveUp,
   canMoveDown,
   stats,
+  legs,
+  legId,
   onSelect,
   onColor,
   onRename,
   onVisible,
   onLocked,
   onMove,
+  onLeg,
 }: {
   index: number;
   pointCount: number;
@@ -311,12 +461,15 @@ function PathRow({
   canMoveUp: boolean;
   canMoveDown: boolean;
   stats: { distanceMeters: number; elevationGainMeters: number };
+  legs: ItineraryLeg[];
+  legId: string | null;
   onSelect: () => void;
   onColor: (color: string) => void;
   onRename: (name: string) => void;
   onVisible: (visible: boolean) => void;
   onLocked: (locked: boolean) => void;
   onMove: (delta: -1 | 1) => void;
+  onLeg: (legId: string | null) => void;
 }) {
   const [draftName, setDraftName] = useState(name);
   useEffect(() => setDraftName(name), [name]);
@@ -391,6 +544,21 @@ function PathRow({
         >
           {pathLocked ? '🔒' : '🔓'}
         </button>
+        <select
+          data-testid={`path-leg-${index}`}
+          value={legId ?? ''}
+          onClick={(event) => event.stopPropagation()}
+          onChange={(event) => onLeg(event.target.value || null)}
+          aria-label={`路径 ${index + 1} 所属行程段`}
+          className="max-w-24 rounded border border-slate-700 bg-slate-950 px-1 py-0 text-[10px] text-slate-300"
+        >
+          <option value="">未分配</option>
+          {legs.map((leg) => (
+            <option key={leg.id} value={leg.id}>
+              {leg.name}
+            </option>
+          ))}
+        </select>
         <span data-testid={`path-stats-${index}`} className="min-w-0 flex-1 truncate">
           {formatDistance(stats.distanceMeters)} · 爬升 {Math.round(stats.elevationGainMeters)} m
         </span>

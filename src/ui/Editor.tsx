@@ -14,7 +14,9 @@ import type {
 import {
   addGroup,
   addLayer,
+  addLeg,
   addPoi,
+  assignPathToLeg,
   effectiveLayerLocked,
   applyCorrectionToLayer,
   createLayer,
@@ -23,8 +25,10 @@ import {
   layerBounds,
   nextColor,
   moveLayerToGroup,
+  moveLeg,
   removeGroup,
   removeLayer,
+  removeLeg,
   removePoi,
   reorderLayer,
   setGroupCollapsed,
@@ -33,6 +37,7 @@ import {
   setGroupOpacity,
   setGroupVisible,
   setLayerColor,
+  setLegName,
   setLayerLocked,
   setLayerName,
   setLayerOpacity,
@@ -924,6 +929,33 @@ export function Editor({
               const target = index + delta;
               if (target < 0 || target >= active.track.segments.length) return;
               guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => movePathOrder(track, index, target))));
+            }}
+            onPathLeg={(index, legId) => {
+              if (!active) return;
+              guard(() => commit((current) => assignPathToLeg(current, active.id, index, legId)));
+            }}
+            onCreateLeg={() => {
+              if (!active) return;
+              guard(() => commit((current) => addLeg(current, active.id)));
+            }}
+            onLegRename={(legId, name) => {
+              if (!active) return;
+              guard(() => commit((current) => setLegName(current, active.id, legId, name)));
+            }}
+            onLegMove={(legId, delta) => {
+              if (!active) return;
+              const legs = active.legs ?? [];
+              const from = legs.findIndex((leg) => leg.id === legId);
+              const target = from + delta;
+              if (from < 0 || target < 0 || target >= legs.length) return;
+              guard(() => commit((current) => moveLeg(current, active.id, legId, target)));
+            }}
+            onLegDelete={(legId) => {
+              if (!active) return;
+              const leg = (active.legs ?? []).find((item) => item.id === legId);
+              if (!leg) return;
+              if (!window.confirm(`删除行程段「${leg.name}」？其中的路径会变为未分配。`)) return;
+              guard(() => commit((current) => removeLeg(current, active.id, legId)));
             }}
             onSplit={splitSelected}
             onSelectAll={selectAll}

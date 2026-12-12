@@ -1,7 +1,7 @@
 import { newId } from '../lib/id';
 import { DEFAULT_DOCUMENT_NAME, DEFAULT_VIEW, LAYER_COLORS } from './constants';
 import { correctPoint, correctSegments, boundsOfSegments, boundsOfPoints, padBounds } from './geo';
-import { assignPathColors, allPoints, cloneTrack, duplicateTrack, emptyTrack, ensurePathData } from './track';
+import { assignPathColors, allPoints, cloneTrack, duplicateTrack, emptyTrack, ensurePathData, pathMetaAt, setPathLeg } from './track';
 import type {
   Correction,
   ExportOptions,
@@ -268,8 +268,9 @@ export function updateLayer(
   let changed = false;
   const layers = doc.layers.map((layer) => {
     if (layer.id !== layerId) return layer;
-    changed = true;
-    return updater(layer);
+    const next = updater(layer);
+    if (next !== layer) changed = true;
+    return next;
   });
   return changed ? touch({ ...doc, layers }) : doc;
 }
@@ -427,6 +428,82 @@ export function removeGroup(
     groups: doc.groups.filter((group) => group.id !== groupId),
     layers,
     activeLayerId,
+  });
+}
+
+export function layerLegs(layer: TrackLayer): ItineraryLeg[] {
+  return layer.legs ?? [];
+}
+
+export function addLeg(doc: PlanDocument, layerId: string, name?: string): PlanDocument {
+  return updateLayer(doc, layerId, (layer) => {
+    const legs = layer.legs ?? [];
+    return {
+      ...layer,
+      legs: [
+        ...legs,
+        {
+          id: newId('leg'),
+          name: name?.trim() || `行程段 ${legs.length + 1}`,
+        },
+      ],
+    };
+  });
+}
+
+export function setLegName(
+  doc: PlanDocument,
+  layerId: string,
+  legId: string,
+  name: string,
+): PlanDocument {
+  const trimmed = name.trim();
+  if (!trimmed) return doc;
+  return updateLayer(doc, layerId, (layer) => ({
+    ...layer,
+    legs: (layer.legs ?? []).map((leg) => (leg.id === legId ? { ...leg, name: trimmed } : leg)),
+  }));
+}
+
+export function moveLeg(
+  doc: PlanDocument,
+  layerId: string,
+  legId: string,
+  toIndex: number,
+): PlanDocument {
+  return updateLayer(doc, layerId, (layer) => {
+    const legs = [...(layer.legs ?? [])];
+    const from = legs.findIndex((leg) => leg.id === legId);
+    if (from === -1) return layer;
+    const target = Math.max(0, Math.min(legs.length - 1, toIndex));
+    if (target === from) return layer;
+    const [moved] = legs.splice(from, 1);
+    legs.splice(target, 0, moved);
+    return { ...layer, legs };
+  });
+}
+
+export function removeLeg(doc: PlanDocument, layerId: string, legId: string): PlanDocument {
+  return updateLayer(doc, layerId, (layer) => {
+    if (!(layer.legs ?? []).some((leg) => leg.id === legId)) return layer;
+    let track = layer.track;
+    track.segments.forEach((_, index) => {
+      if (pathMetaAt(track, index)?.legId === legId) track = setPathLeg(track, index, null);
+    });
+    return { ...layer, legs: (layer.legs ?? []).filter((leg) => leg.id !== legId), track };
+  });
+}
+
+export function assignPathToLeg(
+  doc: PlanDocument,
+  layerId: string,
+  pathIndex: number,
+  legId: string | null,
+): PlanDocument {
+  return updateLayer(doc, layerId, (layer) => {
+    if (legId && !(layer.legs ?? []).some((leg) => leg.id === legId)) return layer;
+    if (pathIndex < 0 || pathIndex >= layer.track.segments.length) return layer;
+    return { ...layer, track: setPathLeg(layer.track, pathIndex, legId) };
   });
 }
 

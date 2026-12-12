@@ -3,7 +3,7 @@
 **Roadmap:** V2-B
 **Priority:** P0
 **Blocked by:** 01, 02.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -36,4 +36,6 @@
 - e2e：创建 leg、分配路径、删除 leg、刷新恢复。
 
 ## Comments
+
+- 2026-12-12：完成行程段 CRUD、排序、路径归属下拉与未分配分区；删除行程段只解除归属并保留路径；刷新后保留。新增 2 个 domain 单测与 1 个 Playwright 用例；Chromium 31 例、Firefox 单例、构建全通过。
 
