@@ -1,7 +1,7 @@
 import { newId } from '../lib/id';
 import { DEFAULT_DOCUMENT_NAME, DEFAULT_VIEW, LAYER_COLORS } from './constants';
 import { correctPoint, correctSegments, boundsOfSegments, boundsOfPoints, padBounds } from './geo';
-import { assignPathColors, allPoints, cloneTrack, duplicateTrack, emptyTrack, ensurePathData, pathMetaAt, setPathLeg } from './track';
+import { assignPathColors, allPoints, cloneTrack, combineTrackStats, duplicateTrack, emptyTrack, ensurePathData, pathMetaAt, setPathLeg, trackStats } from './track';
 import type {
   Correction,
   ExportOptions,
@@ -12,6 +12,7 @@ import type {
   LayerGroup,
   PathMeta,
   PlanDocument,
+  TrackStats,
   Poi,
   PoiDraft,
   Track,
@@ -321,6 +322,20 @@ export function effectiveLayerLocked(doc: PlanDocument, layer: TrackLayer): bool
 export function effectiveLayerOpacity(doc: PlanDocument, layer: TrackLayer): number {
   const group = layerGroup(doc, layer);
   return layer.opacity * (group?.opacity ?? 1);
+}
+
+export function groupStats(doc: PlanDocument, groupId: string): TrackStats {
+  return combineTrackStats(
+    doc.layers.filter((layer) => layer.groupId === groupId).map((layer) => trackStats(layer.track)),
+  );
+}
+
+export function documentStats(doc: PlanDocument, includeLocked = false): TrackStats {
+  return combineTrackStats(
+    doc.layers
+      .filter((layer) => includeLocked || !effectiveLayerLocked(doc, layer))
+      .map((layer) => trackStats(layer.track)),
+  );
 }
 
 export function addGroup(doc: PlanDocument, name?: string): PlanDocument {

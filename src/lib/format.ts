@@ -22,3 +22,10 @@ export function formatDateTime(millis: number): string {
     minute: '2-digit',
   });
 }
+
+export function formatMinutes(totalMinutes: number): string {
+  const minutes = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return `${hours}:${String(remainder).padStart(2, '0')}`;
+}

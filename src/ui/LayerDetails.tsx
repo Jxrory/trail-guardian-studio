@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { POI_META, POI_TYPES } from '../domain/constants';
-import type { Correction, ItineraryLeg, LayerStats, Poi, Selection, TrackLayer } from '../domain/types';
-import { pathColorAt, pathMetaAt, pathStats, type PathCheckResult } from '../domain/track';
-import { formatDateTime, formatDistance } from '../lib/format';
+import type { Correction, ItineraryLeg, LayerStats, PaceSettings, Poi, Selection, TrackLayer, TrackStats } from '../domain/types';
+import { estimateTravelTime, legStats, pathColorAt, pathMetaAt, pathStats, selectionStats, type PathCheckResult } from '../domain/track';
+import { formatDateTime, formatDistance, formatMinutes } from '../lib/format';
 
 interface LayerDetailsProps {
   layer: TrackLayer | null;
@@ -30,6 +30,7 @@ interface LayerDetailsProps {
   onLegMove: (legId: string, delta: -1 | 1) => void;
   onLegDelete: (legId: string) => void;
   pathLockedCount: number;
+  pace: PaceSettings;
   pathCheck: PathCheckResult | null;
   onClear: () => void;
   onExport: () => void;
@@ -73,6 +74,7 @@ export function LayerDetails(props: LayerDetailsProps) {
         canMoveUp={index > 0}
         canMoveDown={index < layer.track.segments.length - 1}
         stats={pathStats(layer.track, index)}
+        timeMinutes={estimateTravelTime(pathStats(layer.track, index), props.pace).totalMinutes}
         legs={layer.legs ?? []}
         legId={legId}
         onSelect={() => props.onPathSelect(index)}
@@ -100,11 +102,16 @@ export function LayerDetails(props: LayerDetailsProps) {
             {layer.locked ? '已锁定' : props.groupLocked ? '组锁定' : '可编辑'}
           </span>
         </div>
-        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+        <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]" data-testid="layer-stats">
           <Stat label="点数" value={stats ? String(stats.pointCount) : '—'} />
           <Stat label="路径数" value={stats ? String(stats.segmentCount) : '—'} />
           <Stat label="距离" value={stats ? formatDistance(stats.distanceMeters) : '—'} />
-          <Stat label="爬升" value={stats ? `${Math.round(stats.elevationGainMeters)} m` : '—'} />
+          <Stat label="爬升" value={stats?.hasElevationData ? `${Math.round(stats.elevationGainMeters)} m` : '—'} />
+          <Stat label="下降" value={stats?.hasElevationData ? `${Math.round(stats.elevationLossMeters)} m` : '—'} />
+          <Stat
+            label="预计耗时"
+            value={stats ? formatMinutes(estimateTravelTime(stats, props.pace).totalMinutes) : '—'}
+          />
           <Stat
             label="时间"
             value={
@@ -148,6 +155,8 @@ export function LayerDetails(props: LayerDetailsProps) {
                   <LegHeader
                     leg={leg}
                     count={indices.length}
+                    stats={legStats(layer, leg.id)}
+                    pace={props.pace}
                     canMoveUp={legIndex > 0}
                     canMoveDown={legIndex < (layer.legs ?? []).length - 1}
                     onRename={(name) => props.onLegRename(leg.id, name)}
@@ -240,9 +249,17 @@ export function LayerDetails(props: LayerDetailsProps) {
           </div>
         ) : null}
         {props.selection ? (
-          <p className="mt-2 text-[11px] text-slate-500">
-            已选 {props.selection.vertices.length} 个点；Delete 删除，Ctrl/Cmd+C 复制选段。
-          </p>
+          (() => {
+            const selected = selectionStats(layer.track, props.selection);
+            return (
+              <p className="mt-2 text-[11px] text-slate-500">
+                已选 {props.selection.vertices.length} 个点 · {formatDistance(selected.distanceMeters)}
+                {selected.hasElevationData ? ` · 爬升 ${Math.round(selected.elevationGainMeters)} m` : ''}
+                {' '}· ≈ {formatMinutes(estimateTravelTime(selected, props.pace).totalMinutes)}；
+                Delete 删除，Ctrl/Cmd+C 复制选段。
+              </p>
+            );
+          })()
         ) : null}
         <p className="mt-2 text-[10px] leading-4 text-slate-500">
           双击轨迹线，或用「加点」工具点击线段，都能在线路上插入轨迹点。
@@ -346,6 +363,8 @@ export function LayerDetails(props: LayerDetailsProps) {
 function LegHeader({
   leg,
   count,
+  stats,
+  pace,
   canMoveUp,
   canMoveDown,
   onRename,
@@ -354,6 +373,8 @@ function LegHeader({
 }: {
   leg: ItineraryLeg;
   count: number;
+  stats: TrackStats;
+  pace: PaceSettings;
   canMoveUp: boolean;
   canMoveDown: boolean;
   onRename: (name: string) => void;
@@ -424,6 +445,11 @@ function LegHeader({
       >
         🗑
       </button>
+      <span className="ml-auto text-[10px] text-slate-500">
+        {formatDistance(stats.distanceMeters)} ·{' '}
+        {stats.hasElevationData ? `↑${Math.round(stats.elevationGainMeters)}m` : '↑—'} · ≈
+        {formatMinutes(estimateTravelTime(stats, pace).totalMinutes)}
+      </span>
     </div>
   );
 }
@@ -440,6 +466,7 @@ function PathRow({
   canMoveUp,
   canMoveDown,
   stats,
+  timeMinutes,
   legs,
   legId,
   onSelect,
@@ -460,7 +487,8 @@ function PathRow({
   layerLocked: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
-  stats: { distanceMeters: number; elevationGainMeters: number };
+  stats: TrackStats;
+  timeMinutes: number;
   legs: ItineraryLeg[];
   legId: string | null;
   onSelect: () => void;
@@ -559,9 +587,7 @@ function PathRow({
             </option>
           ))}
         </select>
-        <span data-testid={`path-stats-${index}`} className="min-w-0 flex-1 truncate">
-          {formatDistance(stats.distanceMeters)} · 爬升 {Math.round(stats.elevationGainMeters)} m
-        </span>
+        <span className="min-w-0 flex-1" />
         <button
           type="button"
           data-testid={`path-up-${index}`}
@@ -589,6 +615,11 @@ function PathRow({
           ↓
         </button>
       </div>
+      <p className="mt-1 truncate pl-6 text-[10px] text-slate-500" data-testid={`path-stats-${index}`}>
+        {formatDistance(stats.distanceMeters)} · 爬升{' '}
+        {stats.hasElevationData ? `${Math.round(stats.elevationGainMeters)} m` : '—'} · ≈{' '}
+        {formatMinutes(timeMinutes)}
+      </p>
     </div>
   );
 }

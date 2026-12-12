@@ -3,6 +3,7 @@ import { LAYER_COLORS } from './constants';
 import {
   distanceMeters,
   elevationGainMeters,
+  elevationLossMeters,
   interpolatePoint,
   simplifySegment,
   trackDistanceMeters,
@@ -11,8 +12,11 @@ import type {
   CutPoint,
   DrawAnchor,
   LayerStats,
+  PaceSettings,
   PathMeta,
   Selection,
+  TimeEstimate,
+  TrackStats,
   Track,
   TrackLayer,
   TrackPoint,
@@ -130,19 +134,87 @@ export function assertPathEditable(track: Track, index: number): void {
   if (pathIsLocked(track, index)) throw new PathLockedError(index);
 }
 
-export interface PathStats {
-  pointCount: number;
-  distanceMeters: number;
-  elevationGainMeters: number;
+function statsFromSegments(segments: TrackSegment[]): TrackStats {
+  const points = segments.flat();
+  const times = points
+    .map((point) => point.time)
+    .filter((time): time is number => time !== null)
+    .sort((a, b) => a - b);
+  return {
+    pointCount: points.length,
+    distanceMeters: trackDistanceMeters(segments),
+    elevationGainMeters: elevationGainMeters(segments),
+    elevationLossMeters: elevationLossMeters(segments),
+    startTime: times.length > 0 ? times[0] : null,
+    endTime: times.length > 0 ? times[times.length - 1] : null,
+    hasElevationData: points.some((point) => point.ele !== null),
+  };
 }
 
-export function pathStats(track: Track, index: number): PathStats {
-  const segment = track.segments[index];
-  if (!segment) return { pointCount: 0, distanceMeters: 0, elevationGainMeters: 0 };
+export function combineTrackStats(items: TrackStats[]): TrackStats {
+  const starts = items
+    .map((item) => item.startTime)
+    .filter((time): time is number => time !== null);
+  const ends = items
+    .map((item) => item.endTime)
+    .filter((time): time is number => time !== null);
   return {
-    pointCount: segment.length,
-    distanceMeters: trackDistanceMeters([segment]),
-    elevationGainMeters: elevationGainMeters([segment]),
+    pointCount: items.reduce((total, item) => total + item.pointCount, 0),
+    distanceMeters: items.reduce((total, item) => total + item.distanceMeters, 0),
+    elevationGainMeters: items.reduce((total, item) => total + item.elevationGainMeters, 0),
+    elevationLossMeters: items.reduce((total, item) => total + item.elevationLossMeters, 0),
+    startTime: starts.length > 0 ? Math.min(...starts) : null,
+    endTime: ends.length > 0 ? Math.max(...ends) : null,
+    hasElevationData: items.some((item) => item.hasElevationData),
+  };
+}
+
+export function trackStats(track: Track): TrackStats {
+  return statsFromSegments(track.segments);
+}
+
+export function pathStats(track: Track, index: number): TrackStats {
+  const segment = track.segments[index];
+  if (!segment) return statsFromSegments([]);
+  return statsFromSegments([segment]);
+}
+
+export function legStats(layer: TrackLayer, legId: string): TrackStats {
+  const segments = layer.track.segments.filter(
+    (_, index) => pathMetaAt(layer.track, index)?.legId === legId,
+  );
+  return statsFromSegments(segments);
+}
+
+export function selectionStats(track: Track, selection: Selection | null): TrackStats {
+  if (!selection || selection.vertices.length === 0) return statsFromSegments([]);
+  const bySegment = new Map<number, number[]>();
+  for (const vertex of selection.vertices) {
+    const list = bySegment.get(vertex.segment) ?? [];
+    list.push(vertex.index);
+    bySegment.set(vertex.segment, list);
+  }
+  const segments: TrackSegment[] = [];
+  for (const [segmentIndex, indices] of bySegment) {
+    const source = track.segments[segmentIndex];
+    if (!source) continue;
+    const low = Math.max(0, Math.min(...indices));
+    const high = Math.min(source.length - 1, Math.max(...indices));
+    if (low <= high) segments.push(source.slice(low, high + 1));
+  }
+  return statsFromSegments(segments);
+}
+
+export function estimateTravelTime(stats: TrackStats, pace: PaceSettings): TimeEstimate {
+  const speed = Math.min(10, Math.max(1, pace.speedKmh));
+  const ascentRate = Math.min(2000, Math.max(100, pace.ascentMetersPerHour));
+  const breakMinutes = Math.min(120, Math.max(0, pace.breakMinutes));
+  const movingMinutes =
+    (stats.distanceMeters / 1000 / speed) * 60 +
+    (stats.hasElevationData ? (stats.elevationGainMeters / ascentRate) * 60 : 0);
+  return {
+    movingMinutes: Math.round(movingMinutes),
+    totalMinutes: Math.round(movingMinutes + breakMinutes),
   };
 }
 
@@ -270,18 +342,9 @@ export function cloneTrack(track: Track): Track {
 }
 
 export function layerStats(layer: TrackLayer): LayerStats {
-  const points = allPoints(layer.track);
-  const times = points
-    .map((point) => point.time)
-    .filter((time): time is number => time !== null)
-    .sort((a, b) => a - b);
   return {
-    pointCount: points.length,
+    ...statsFromSegments(layer.track.segments),
     segmentCount: layer.track.segments.length,
-    distanceMeters: trackDistanceMeters(layer.track.segments),
-    elevationGainMeters: elevationGainMeters(layer.track.segments),
-    startTime: times.length > 0 ? times[0] : null,
-    endTime: times.length > 0 ? times[times.length - 1] : null,
   };
 }
 

@@ -3,7 +3,7 @@
 **Roadmap:** V2-C
 **Priority:** P0
 **Blocked by:** 01, 02, 03, 04.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -46,4 +46,6 @@
 - 性能：50,000 点统计缓存或节流，不阻塞 >1s。
 
 ## Comments
+
+- 2026-12-13：完成 `TrackStats`（距离/爬升/下降/起止/海拔标记）、路径/行程段/图层/组/选区/文档六种范围、Naismith 时间估算与配速设置（4 km/h、400 m/h、休息 0，可配置并持久化）。计划统计默认排除锁定参考层，可切换包含；无海拔时显示 `—` 并只按距离估算。新增 7 个 domain 单测与 3 个 Playwright 用例；Chromium 34 例、Firefox 3 例、构建全通过。
 

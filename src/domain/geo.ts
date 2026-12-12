@@ -54,6 +54,20 @@ export function elevationGainMeters(segments: TrackSegment[]): number {
   return gain;
 }
 
+export function elevationLossMeters(segments: TrackSegment[]): number {
+  let loss = 0;
+  for (const segment of segments) {
+    for (let index = 1; index < segment.length; index += 1) {
+      const previous = segment[index - 1].ele;
+      const current = segment[index].ele;
+      if (previous === null || current === null) continue;
+      const delta = current - previous;
+      if (delta <= -1) loss += -delta;
+    }
+  }
+  return loss;
+}
+
 export function boundsOfPoints(points: LatLng[]): Bounds | null {
   const valid = points.filter(
     (point) => Number.isFinite(point.lat) && Number.isFinite(point.lng) && point.lat >= -90 && point.lat <= 90 && point.lng >= -180 && point.lng <= 180,

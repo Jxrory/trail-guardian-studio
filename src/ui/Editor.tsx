@@ -92,6 +92,8 @@ import { ImportDialog } from './ImportDialog';
 import { PoiDialog } from './PoiDialog';
 import { ExportDialog } from './ExportDialog';
 import { VersionDialog } from './VersionDialog';
+import { PlanSummary } from './PlanSummary';
+import { PaceDialog } from './PaceDialog';
 import type { DocumentVersion } from '../persistence/versionPolicy';
 import { LayerPanel } from './LayerPanel';
 import { LayerDetails } from './LayerDetails';
@@ -144,6 +146,7 @@ export function Editor({
   const [poiDialog, setPoiDialog] = useState<PoiDialogState>(null);
   const [exportLayerIds, setExportLayerIds] = useState<string[] | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [paceOpen, setPaceOpen] = useState(false);
   const [simplifyOpen, setSimplifyOpen] = useState(false);
   const [simplifyTolerance, setSimplifyTolerance] = useState(5);
   const [subdivideOpen, setSubdivideOpen] = useState(false);
@@ -719,6 +722,7 @@ export function Editor({
           </div>
           <LayerPanel
             doc={doc}
+            pace={settings.pace}
             onSelect={(layerId) => setActiveLayerView(layerId)}
             onToggleVisible={(layerId) => {
               const layer = doc.layers.find((item) => item.id === layerId);
@@ -892,6 +896,9 @@ export function Editor({
         </main>
 
         <aside className="w-72 shrink-0 overflow-y-auto border-l border-slate-800 bg-slate-900/50 p-3 scrollbar-thin">
+          <div className="mb-3">
+            <PlanSummary doc={doc} pace={settings.pace} onOpenPace={() => setPaceOpen(true)} />
+          </div>
           <LayerDetails
             layer={active}
             stats={stats}
@@ -903,6 +910,7 @@ export function Editor({
                 doc.groups?.find((group) => group.id === active.groupId)?.locked,
             )}
             pathLockedCount={pathLockedCount}
+            pace={settings.pace}
             onPathSelect={(index) => {
               if (!active) return;
               const segment = active.track.segments[index];
@@ -1130,6 +1138,16 @@ export function Editor({
 
       {exportLayerIds ? (
         <ExportDialog doc={doc} initialLayerIds={exportLayerIds} onClose={() => setExportLayerIds(null)} />
+      ) : null}
+      {paceOpen ? (
+        <PaceDialog
+          pace={settings.pace}
+          onClose={() => setPaceOpen(false)}
+          onSave={(pace) => {
+            settings.update({ pace });
+            setPaceOpen(false);
+          }}
+        />
       ) : null}
       {versionsOpen ? (
         <VersionDialog

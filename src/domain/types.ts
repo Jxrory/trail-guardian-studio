@@ -176,13 +176,29 @@ export interface DependencyStatus {
   contours: 'idle' | 'loading' | 'ready' | 'error';
 }
 
-export interface LayerStats {
+export interface TrackStats {
   pointCount: number;
-  segmentCount: number;
   distanceMeters: number;
   elevationGainMeters: number;
+  elevationLossMeters: number;
   startTime: number | null;
   endTime: number | null;
+  hasElevationData: boolean;
+}
+
+export interface LayerStats extends TrackStats {
+  segmentCount: number;
+}
+
+export interface PaceSettings {
+  speedKmh: number;
+  ascentMetersPerHour: number;
+  breakMinutes: number;
+}
+
+export interface TimeEstimate {
+  movingMinutes: number;
+  totalMinutes: number;
 }
 
 export interface Bounds {

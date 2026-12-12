@@ -285,7 +285,7 @@ describe('track operations keep path metadata', () => {
     expect(stats.pointCount).toBe(2);
     expect(stats.distanceMeters).toBeGreaterThan(100);
     expect(stats.elevationGainMeters).toBe(20);
-    expect(pathStats(base, 1)).toEqual({ pointCount: 0, distanceMeters: 0, elevationGainMeters: 0 });
+    expect(pathStats(base, 1)).toMatchObject({ pointCount: 0, distanceMeters: 0, elevationGainMeters: 0 });
   });
 
   it('creates id and metadata for a newly drawn path', () => {

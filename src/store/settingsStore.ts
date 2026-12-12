@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { PaceSettings } from '../domain/types';
 import { getDb } from '../persistence/db';
 
 export interface MapSettings {
@@ -7,6 +8,7 @@ export interface MapSettings {
   contoursEnabled: boolean;
   contourOpacity: number;
   view: { lat: number; lng: number; zoom: number };
+  pace: PaceSettings;
 }
 
 const DEFAULT_SETTINGS: MapSettings = {
@@ -15,6 +17,7 @@ const DEFAULT_SETTINGS: MapSettings = {
   contoursEnabled: true,
   contourOpacity: 0.72,
   view: { lat: 30.245, lng: 120.125, zoom: 13 },
+  pace: { speedKmh: 4, ascentMetersPerHour: 400, breakMinutes: 0 },
 };
 
 interface SettingsState extends MapSettings {
@@ -39,7 +42,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     try {
       const db = await getDb();
       const saved = (await db.get('settings', 'map')) as Partial<MapSettings> | undefined;
-      set({ ...DEFAULT_SETTINGS, ...saved, hydrated: true });
+      set({
+        ...DEFAULT_SETTINGS,
+        ...saved,
+        pace: { ...DEFAULT_SETTINGS.pace, ...saved?.pace },
+        hydrated: true,
+      });
     } catch {
       set({ hydrated: true });
     }
@@ -53,6 +61,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       contoursEnabled: state.contoursEnabled,
       contourOpacity: state.contourOpacity,
       view: state.view,
+      pace: state.pace,
     });
   },
 }));

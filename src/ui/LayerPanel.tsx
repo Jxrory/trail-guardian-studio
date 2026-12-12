@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { LayerGroup, PlanDocument, TrackLayer } from '../domain/types';
+import { effectiveLayerLocked, groupStats } from '../domain/document';
+import type { LayerGroup, PaceSettings, PlanDocument, TrackLayer } from '../domain/types';
+import { estimateTravelTime } from '../domain/track';
+import { formatDistance, formatMinutes } from '../lib/format';
 
 interface LayerPanelProps {
   doc: PlanDocument;
+  pace: PaceSettings;
   onSelect: (layerId: string) => void;
   onToggleVisible: (layerId: string) => void;
   onToggleLocked: (layerId: string) => void;
@@ -202,6 +206,9 @@ export function LayerPanel(props: LayerPanelProps) {
                 key={group.id}
                 group={group}
                 layerCount={layers.length}
+                stats={groupStats(props.doc, group.id)}
+                pace={props.pace}
+                hasLockedMembers={layers.some((layer) => effectiveLayerLocked(props.doc, layer))}
                 collapsed={group.collapsed && !searching}
                 editing={editingGroupId === group.id}
                 draft={groupDraft}
@@ -417,6 +424,9 @@ export function LayerPanel(props: LayerPanelProps) {
 function GroupHeader({
   group,
   layerCount,
+  stats,
+  pace,
+  hasLockedMembers,
   collapsed,
   editing,
   draft,
@@ -433,6 +443,9 @@ function GroupHeader({
 }: {
   group: LayerGroup;
   layerCount: number;
+  stats: ReturnType<typeof groupStats>;
+  pace: PaceSettings;
+  hasLockedMembers: boolean;
   collapsed: boolean;
   editing: boolean;
   draft: string;
@@ -517,6 +530,14 @@ function GroupHeader({
         >
           🗑
         </button>
+      </div>
+      <div className="mt-1 flex items-center gap-2 pl-6 text-[10px] text-slate-500" data-testid={`group-stats-${group.name}`}>
+        <span className="min-w-0 flex-1 truncate">
+          {formatDistance(stats.distanceMeters)} ·{' '}
+          {stats.hasElevationData ? `↑${Math.round(stats.elevationGainMeters)}m` : '↑—'} · ≈
+          {formatMinutes(estimateTravelTime(stats, pace).totalMinutes)}
+          {hasLockedMembers ? ' · 含参考' : ''}
+        </span>
       </div>
       <div className="mt-1 flex items-center gap-2 pl-6">
         <input
