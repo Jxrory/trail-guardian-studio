@@ -60,6 +60,7 @@ src/
 ## 文档
 
 - [产品规格](docs/product/PRODUCT_SPEC.md)
+- [v2 路线图](docs/product/ROADMAP.md)
 - [术语表](GLOSSARY.md)
 - 架构决策：[docs/adr](docs/adr/)
 - 实现规格与票据：[.scratch/v1-planning-editor](.scratch/v1-planning-editor)

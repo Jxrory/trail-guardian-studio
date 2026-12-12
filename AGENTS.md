@@ -9,6 +9,7 @@
 ## 必读
 
 - `docs/product/PRODUCT_SPEC.md`：用户可见行为
+- `docs/product/ROADMAP.md`：v2.0 / v2.1 范围、优先级与验收标准
 - `GLOSSARY.md`：领域术语
 - `docs/adr/`：架构决策
 - `docs/agents/issue-tracker.md`：本地票据约定
