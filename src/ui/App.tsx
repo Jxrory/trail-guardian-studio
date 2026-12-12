@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PlanDocument } from '../domain/types';
-import { createDocument, duplicateDocument } from '../domain/document';
+import { createDocument, duplicateDocument, normalizeDocument } from '../domain/document';
 import { backupFileName, parseDocumentBackup, serializeDocumentBackup } from '../io/documentBackup';
 import { downloadBlob } from '../io/download';
 import { newId } from '../lib/id';
 import { deleteDocument, getLastDocumentId, listDocuments, loadDocument, saveDocument, setLastDocumentId } from '../persistence/documents';
+import { shouldCreateAutoVersion, type DocumentVersion } from '../persistence/versionPolicy';
+import { createVersion, deleteVersionsForDocument, latestAutoVersionAt } from '../persistence/versions';
 import { useEditorStore } from '../store/editorStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { DocumentList } from './DocumentList';
@@ -22,6 +24,9 @@ export function App() {
   const [backupMessage, setBackupMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const baselineRef = useRef<PlanDocument | null>(null);
+  const latestAutoAtRef = useRef<number | null>(null);
+  const saveSeqRef = useRef(0);
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -81,6 +86,8 @@ export function App() {
         const last = docs.find((item) => item.id === lastId) ?? (await loadDocument(lastId));
         if (last) {
           openDocument(last);
+          baselineRef.current = last;
+          latestAutoAtRef.current = await latestAutoVersionAt(last.id);
           setView('editor');
         }
       }
@@ -88,9 +95,27 @@ export function App() {
   }, [hydrate, openDocument]);
 
   const persist = async (target: PlanDocument) => {
+    const seq = ++saveSeqRef.current;
     setSaveState('saving');
     try {
+      const previous = baselineRef.current;
+      if (
+        previous &&
+        previous.id === target.id &&
+        shouldCreateAutoVersion(previous, target, latestAutoAtRef.current)
+      ) {
+        try {
+          await createVersion(previous, 'auto', '自动快照');
+          latestAutoAtRef.current = Date.now();
+        } catch (error) {
+          // Snapshot failure must not block the actual document save.
+          console.error(error);
+        }
+      }
+      if (seq !== saveSeqRef.current) return;
       await saveDocument(target);
+      if (seq !== saveSeqRef.current) return;
+      baselineRef.current = target;
       setSaveState('saved');
       await refresh();
     } catch (error) {
@@ -112,7 +137,9 @@ export function App() {
 
   useEffect(() => {
     const flush = () => {
-      if (doc) void saveDocument(doc);
+      if (!doc) return;
+      baselineRef.current = doc;
+      void saveDocument(doc);
     };
     window.addEventListener('pagehide', flush);
     window.addEventListener('visibilitychange', flush);
@@ -150,6 +177,8 @@ export function App() {
     await setLastDocumentId(fresh.id);
     openDocument(fresh);
     setView('editor');
+    baselineRef.current = fresh;
+    latestAutoAtRef.current = null;
     setPendingFiles(files);
   };
 
@@ -158,6 +187,8 @@ export function App() {
     openDocument(loaded);
     setView('editor');
     setSaveState('saved');
+    baselineRef.current = loaded;
+    latestAutoAtRef.current = await latestAutoVersionAt(loaded.id);
     await setLastDocumentId(loaded.id);
   };
 
@@ -168,11 +199,15 @@ export function App() {
     openDocument(fresh);
     setView('editor');
     setSaveState('saved');
+    baselineRef.current = fresh;
+    latestAutoAtRef.current = null;
     await refresh();
   };
 
   const backToList = async () => {
     if (doc) await persist(doc);
+    baselineRef.current = null;
+    latestAutoAtRef.current = null;
     closeDocument();
     setView('list');
     await setLastDocumentId(null);
@@ -183,6 +218,21 @@ export function App() {
     if (doc) await persist(doc);
   };
 
+  const restoreVersion = async (version: DocumentVersion) => {
+    const current = useEditorStore.getState().doc;
+    if (!current) return;
+    // Invalidate any debounced/in-flight save of the pre-restore state.
+    saveSeqRef.current += 1;
+    await createVersion(current, 'safety', '恢复前自动备份', { ignoreManualLimit: true });
+    latestAutoAtRef.current = Date.now();
+    const restored = normalizeDocument({ ...version.document, updatedAt: Date.now() });
+    await saveDocument(restored);
+    baselineRef.current = restored;
+    openDocument(restored);
+    setSaveState('saved');
+    await refresh();
+  };
+
   return view === 'editor' && doc ? (
     <Editor
       saveState={saveState}
@@ -190,6 +240,7 @@ export function App() {
       onConsumeFiles={() => setPendingFiles(null)}
       onBack={() => void backToList()}
       onSaveNow={() => void saveNow()}
+      onRestoreVersion={restoreVersion}
     />
   ) : (
     <DocumentList
@@ -208,7 +259,11 @@ export function App() {
         void saveDocument(duplicateDocument(target)).then(refresh);
       }}
       onDelete={(target) => {
-        void deleteDocument(target.id).then(refresh);
+        void (async () => {
+          await deleteVersionsForDocument(target.id);
+          await deleteDocument(target.id);
+          await refresh();
+        })();
       }}
     />
   );

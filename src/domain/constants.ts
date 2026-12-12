@@ -25,6 +25,8 @@ export const LAYER_COLORS = [
 
 export const DEFAULT_VIEW = { lat: 30.245, lng: 120.125, zoom: 13 };
 
+export const DEFAULT_DOCUMENT_NAME = '未命名文档';
+
 export const DARK_MAP_BACKGROUND = '#0F172A';
 
 export const MAX_UNDO_DEPTH = 50;

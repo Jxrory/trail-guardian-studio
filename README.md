@@ -6,7 +6,8 @@
 
 ## 功能
 
-- 规划文档列表：新建、打开、重命名、复制、删除；IndexedDB 自动保存与恢复
+- 规划文档列表：新建、打开、重命名、复制、删除；IndexedDB 自动保存与恢复；文档整体备份
+- 历史版本：自动快照（最多 10 个）与手动带备注版本（最多 50 个），可恢复、导出单个版本
 - 轨迹图层栈：显隐、锁定、不透明度、拖拽排序、重命名、颜色、整体复制、删除、缩放到图层
 - 地图：Esri 卫星影像、地名注记、本地生成的等高线，三者独立开关；卫星关闭时深色底
 - 导入：GPX / KML、多文件、多 `trk`/`trkseg`、`wpt`、导入预览、身份、拆分、坐标纠偏
@@ -40,7 +41,7 @@ pnpm exec playwright install chromium
 ```bash
 pnpm typecheck
 pnpm test       # Vitest：domain / gpx / export / contour / 50k smoke
-pnpm e2e        # Playwright：地图、导入、图层、编辑、复制粘贴、绘制、POI、剖面、导出
+pnpm e2e        # Playwright：地图、导入、图层、编辑、复制粘贴、绘制、POI、剖面、导出、备份、历史版本
 pnpm build
 ```
 

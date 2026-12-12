@@ -68,6 +68,8 @@ import { useSettingsStore } from '../store/settingsStore';
 import { ImportDialog } from './ImportDialog';
 import { PoiDialog } from './PoiDialog';
 import { ExportDialog } from './ExportDialog';
+import { VersionDialog } from './VersionDialog';
+import type { DocumentVersion } from '../persistence/versionPolicy';
 import { LayerPanel } from './LayerPanel';
 import { LayerDetails } from './LayerDetails';
 import { ProfileChart } from './ProfileChart';
@@ -81,6 +83,7 @@ interface EditorProps {
   onConsumeFiles: () => void;
   onBack: () => void;
   onSaveNow: () => void;
+  onRestoreVersion: (version: DocumentVersion) => Promise<void>;
 }
 
 type PoiDialogState =
@@ -88,7 +91,14 @@ type PoiDialogState =
   | { mode: 'edit'; poi: Poi }
   | null;
 
-export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSaveNow }: EditorProps) {
+export function Editor({
+  saveState,
+  pendingFiles,
+  onConsumeFiles,
+  onBack,
+  onSaveNow,
+  onRestoreVersion,
+}: EditorProps) {
   const doc = useEditorStore((state) => state.doc);
   const selection = useEditorStore((state) => state.selection);
   const clipboard = useEditorStore((state) => state.clipboard);
@@ -110,6 +120,7 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
   const [pickerFiles, setPickerFiles] = useState<File[] | null>(null);
   const [poiDialog, setPoiDialog] = useState<PoiDialogState>(null);
   const [exportLayerIds, setExportLayerIds] = useState<string[] | null>(null);
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const [simplifyOpen, setSimplifyOpen] = useState(false);
   const [simplifyTolerance, setSimplifyTolerance] = useState(5);
   const [subdivideOpen, setSubdivideOpen] = useState(false);
@@ -120,6 +131,9 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [narrow, setNarrow] = useState(false);
   const [nameDraft, setNameDraft] = useState(doc?.name ?? '');
+  useEffect(() => {
+    setNameDraft(doc?.name ?? '');
+  }, [doc?.id, doc?.name]);
 
   if (!doc) return null;
   const active = doc.layers.find((layer) => layer.id === doc.activeLayerId) ?? null;
@@ -565,6 +579,15 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
         <span className="ml-auto text-[11px] text-slate-500">Ctrl/Cmd+S 立即保存</span>
         <button
           type="button"
+          data-testid="editor-history"
+          title="查看自动与手动历史版本，可恢复或导出"
+          onClick={() => setVersionsOpen(true)}
+          className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+        >
+          版本
+        </button>
+        <button
+          type="button"
           data-testid="editor-backup"
           title="导出整个文档备份（.tgstudio，含全部图层与标注点）"
           onClick={() =>
@@ -895,6 +918,15 @@ export function Editor({ saveState, pendingFiles, onConsumeFiles, onBack, onSave
 
       {exportLayerIds ? (
         <ExportDialog doc={doc} initialLayerIds={exportLayerIds} onClose={() => setExportLayerIds(null)} />
+      ) : null}
+      {versionsOpen ? (
+        <VersionDialog
+          doc={doc}
+          onClose={() => setVersionsOpen(false)}
+          onRestore={async (version) => {
+            await onRestoreVersion(version);
+          }}
+        />
       ) : null}
 
       {pickerFiles || pendingFiles ? (

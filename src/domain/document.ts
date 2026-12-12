@@ -1,5 +1,5 @@
 import { newId } from '../lib/id';
-import { DEFAULT_VIEW, LAYER_COLORS } from './constants';
+import { DEFAULT_DOCUMENT_NAME, DEFAULT_VIEW, LAYER_COLORS } from './constants';
 import { correctPoint, correctSegments, boundsOfSegments, boundsOfPoints, padBounds } from './geo';
 import { assignPathColors, cloneTrack, allPoints, emptyTrack } from './track';
 import type {
@@ -26,7 +26,7 @@ export function createDocument(name?: string): PlanDocument {
   const now = Date.now();
   return {
     id: newId('doc'),
-    name: name?.trim() || '未命名文档',
+    name: name?.trim() || DEFAULT_DOCUMENT_NAME,
     createdAt: now,
     updatedAt: now,
     layers: [],
