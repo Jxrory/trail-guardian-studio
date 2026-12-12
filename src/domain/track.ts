@@ -119,6 +119,33 @@ export function pathIsLocked(track: Track, index: number): boolean {
   return pathMetaAt(track, index)?.locked ?? false;
 }
 
+export class PathLockedError extends Error {
+  constructor(public readonly pathIndex: number) {
+    super('路径已锁定，解锁后才能编辑');
+    this.name = 'PathLockedError';
+  }
+}
+
+export function assertPathEditable(track: Track, index: number): void {
+  if (pathIsLocked(track, index)) throw new PathLockedError(index);
+}
+
+export interface PathStats {
+  pointCount: number;
+  distanceMeters: number;
+  elevationGainMeters: number;
+}
+
+export function pathStats(track: Track, index: number): PathStats {
+  const segment = track.segments[index];
+  if (!segment) return { pointCount: 0, distanceMeters: 0, elevationGainMeters: 0 };
+  return {
+    pointCount: segment.length,
+    distanceMeters: trackDistanceMeters([segment]),
+    elevationGainMeters: elevationGainMeters([segment]),
+  };
+}
+
 export function setPathMeta(track: Track, index: number, patch: Partial<PathMeta>): Track {
   const withData = ensurePathData(track);
   const id = withData.pathIds?.[index];
@@ -506,6 +533,7 @@ export interface PathCheckResult {
   gapCount: number;
   maxGapMeters: number;
   overlapCount: number;
+  forkCount: number;
 }
 
 export interface PathOverlap {
@@ -938,6 +966,20 @@ export function checkPaths(track: Track): PathCheckResult {
 
   const gaps = findPathGaps(track, 50);
   const overlaps = findPathOverlaps(track, PATH_POINT_TOLERANCE_METERS);
+  let forkCount = 0;
+  for (let index = 0; index < paths.length; index += 1) {
+    const current = paths[index];
+    const endpoints = [current[0], current[current.length - 1]];
+    const attached = paths.some((other, otherIndex) => {
+      if (otherIndex === index) return false;
+      return endpoints.some((point) =>
+        other
+          .slice(1, -1)
+          .some((inner) => distanceMeters(point, inner) <= PATH_POINT_TOLERANCE_METERS),
+      );
+    });
+    if (attached) forkCount += 1;
+  }
   return {
     pathCount: paths.length,
     orphanPointCount,
@@ -945,6 +987,7 @@ export function checkPaths(track: Track): PathCheckResult {
     gapCount: gaps.length,
     maxGapMeters: gaps.length > 0 ? Math.max(...gaps.map((gap) => gap.distanceMeters)) : 0,
     overlapCount: overlaps.length,
+    forkCount,
   };
 }
 

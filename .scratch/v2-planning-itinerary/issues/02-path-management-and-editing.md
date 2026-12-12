@@ -3,7 +3,7 @@
 **Roadmap:** V2-B
 **Priority:** P0
 **Blocked by:** 01.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -46,4 +46,6 @@
 - Firefox：路径列表与地图命中。
 
 ## Comments
+
+- 2026-12-12：完成路径列表（重命名/改色/显隐/锁定/排序/距离与爬升）、路径锁定贯穿拖动/加点/删除/分割、隐藏路径不渲染不命中、分割保留元数据并命名 A/B、分叉路径检查。新增 2 个 domain 单测与 3 个 Playwright 用例；Chromium 27 例、Firefox 11 例子集、构建全通过。
 

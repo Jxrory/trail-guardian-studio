@@ -8,12 +8,14 @@ import {
 } from '../../src/domain/document';
 import {
   appendNewSegment,
+  checkPaths,
   deleteSelection,
   duplicateTrack,
   ensurePathData,
   mergeCoincidentPaths,
   movePathOrder,
   pathMetaAt,
+  pathStats,
   removePath,
   reverseTrack,
   setPathLeg,
@@ -261,6 +263,29 @@ describe('track operations keep path metadata', () => {
     expect(merged.track.segments).toHaveLength(1);
     expect(merged.track.pathIds).toEqual([base.pathIds![0]]);
     expect(merged.track.pathMeta?.[base.pathIds![1]]).toBeUndefined();
+  });
+
+  it('reports interior attachments as fork paths', () => {
+    const base: Track = {
+      segments: [
+        [point(30, 120), point(30.001, 120), point(30.002, 120)],
+        [point(30.001, 120), point(30.001, 120.001)],
+      ],
+    };
+    const result = checkPaths(base);
+    expect(result.pathCount).toBe(2);
+    expect(result.forkCount).toBe(1);
+  });
+
+  it('computes per-path point, distance and gain stats', () => {
+    const base = ensurePathData({
+      segments: [[point(30, 120, 100), point(30.001, 120, 120)]],
+    });
+    const stats = pathStats(base, 0);
+    expect(stats.pointCount).toBe(2);
+    expect(stats.distanceMeters).toBeGreaterThan(100);
+    expect(stats.elevationGainMeters).toBe(20);
+    expect(pathStats(base, 1)).toEqual({ pointCount: 0, distanceMeters: 0, elevationGainMeters: 0 });
   });
 
   it('creates id and metadata for a newly drawn path', () => {

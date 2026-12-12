@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { DARK_MAP_BACKGROUND, POI_META } from '../domain/constants';
 import type { PlanDocument, Poi, Selection, TrackPoint, VertexRef } from '../domain/types';
-import { pathColorAt } from '../domain/track';
+import { pathColorAt, pathIsVisible } from '../domain/track';
 
 export interface BoxPreview {
   start: L.LatLng;
@@ -115,6 +115,7 @@ export class TrackCanvasLayer extends L.Layer {
     for (const layer of layers) {
       context.globalAlpha = layer.opacity;
       layer.track.segments.forEach((segment, segmentIndex) => {
+        if (!pathIsVisible(layer.track, segmentIndex)) return;
         const color = pathColorAt(layer.track, segmentIndex, layer.color);
         this.drawSegment(context, map, segment, color, 3);
         this.drawEndpoints(context, map, segment, color);
@@ -126,8 +127,14 @@ export class TrackCanvasLayer extends L.Layer {
     if (state.selection) {
       const selectedLayer = state.doc.layers.find((layer) => layer.id === state.selection?.layerId);
       if (selectedLayer) {
-        this.drawSelection(context, map, state.selection, selectedLayer.track.segments);
-        for (const vertex of state.selection.vertices) {
+        const visibleSelection = {
+          ...state.selection,
+          vertices: state.selection.vertices.filter((vertex) =>
+            pathIsVisible(selectedLayer.track, vertex.segment),
+          ),
+        };
+        this.drawSelection(context, map, visibleSelection, selectedLayer.track.segments);
+        for (const vertex of visibleSelection.vertices) {
           const point = selectedLayer.track.segments[vertex.segment]?.[vertex.index];
           if (point) this.drawVertex(context, map, point, '#F8FAFC', 4, 2);
         }
@@ -140,6 +147,7 @@ export class TrackCanvasLayer extends L.Layer {
       : 0;
     if (active && zoom >= 13 && (zoom >= 16 || activePointCount <= 5000)) {
       active.track.segments.forEach((segment, segmentIndex) => {
+        if (!pathIsVisible(active.track, segmentIndex)) return;
         for (let index = 0; index < segment.length; index += 1) {
           const isSelected = state.selection?.vertices.some(
             (vertex) => vertex.segment === segmentIndex && vertex.index === index,
@@ -398,6 +406,7 @@ export class TrackCanvasLayer extends L.Layer {
     const active = state.doc.layers.find((layer) => layer.id === state.doc?.activeLayerId);
     if (active && active.visible && zoom >= 13) {
       for (let segmentIndex = 0; segmentIndex < active.track.segments.length; segmentIndex += 1) {
+        if (!pathIsVisible(active.track, segmentIndex)) continue;
         const segment = active.track.segments[segmentIndex];
         for (let index = 0; index < segment.length; index += 1) {
           const screen = map.latLngToContainerPoint([segment[index].lat, segment[index].lng]);
@@ -422,6 +431,7 @@ export class TrackCanvasLayer extends L.Layer {
     for (const layer of state.doc.layers) {
       if (!layer.visible) continue;
       for (let segmentIndex = 0; segmentIndex < layer.track.segments.length; segmentIndex += 1) {
+        if (!pathIsVisible(layer.track, segmentIndex)) continue;
         const segment = layer.track.segments[segmentIndex];
         for (let index = 0; index < segment.length - 1; index += 1) {
           const a = segment[index];
@@ -452,6 +462,7 @@ export class TrackCanvasLayer extends L.Layer {
     if (!layer) return [];
     const vertices: VertexRef[] = [];
     layer.track.segments.forEach((segment, segmentIndex) => {
+      if (!pathIsVisible(layer.track, segmentIndex)) return;
       segment.forEach((point, index) => {
         if (bounds.contains([point.lat, point.lng])) vertices.push({ segment: segmentIndex, index });
       });
@@ -466,6 +477,7 @@ export class TrackCanvasLayer extends L.Layer {
     if (!layer) return [];
     const vertices: VertexRef[] = [];
     layer.track.segments.forEach((segment, segmentIndex) => {
+      if (!pathIsVisible(layer.track, segmentIndex)) return;
       segment.forEach((point, index) => {
         if (pointInPolygon([point.lat, point.lng], points)) vertices.push({ segment: segmentIndex, index });
       });

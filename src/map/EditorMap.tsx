@@ -9,7 +9,7 @@ import type {
   TrackPoint,
   VertexRef,
 } from '../domain/types';
-import { moveVertex, pointAtFraction, trackOpenEnds } from '../domain/track';
+import { moveVertex, pathIsLocked, pathIsVisible, pathMetaAt, pointAtFraction, trackOpenEnds } from '../domain/track';
 import { simplifySegment } from '../domain/geo';
 import { MapView } from './MapView';
 import { TrackCanvasLayer, type HitResult } from './TrackCanvasLayer';
@@ -118,7 +118,8 @@ export function EditorMap(props: EditorMapProps) {
       let best: { lat: number; lng: number; distance: number } | null = null;
       for (const layer of docRef.current.layers) {
         if (!layer.visible) continue;
-        for (const segment of layer.track.segments) {
+        for (const [segmentIndex, segment] of layer.track.segments.entries()) {
+          if (!pathIsVisible(layer.track, segmentIndex)) continue;
           const candidates: Array<{ point: TrackPoint; endpoint: boolean }> = [];
           if (segment.length > 0) {
             candidates.push({ point: segment[0], endpoint: true });
@@ -143,6 +144,11 @@ export function EditorMap(props: EditorMapProps) {
       if (!active || active.locked) return [];
       const target = map.latLngToContainerPoint(latlng);
       return trackOpenEnds(active.track)
+        .filter(
+          (openEnd) =>
+            pathIsVisible(active.track, openEnd.segment) &&
+            !pathIsLocked(active.track, openEnd.segment),
+        )
         .map((openEnd) => {
           const screen = map.latLngToContainerPoint([openEnd.point.lat, openEnd.point.lng]);
           return {
@@ -174,7 +180,10 @@ export function EditorMap(props: EditorMapProps) {
         best = { lat: candidate.lat, lng: candidate.lng, distance };
       };
 
-      for (const segment of active.track.segments) {
+      for (const [segmentIndex, segment] of active.track.segments.entries()) {
+        if (!pathIsVisible(active.track, segmentIndex) || pathIsLocked(active.track, segmentIndex)) {
+          continue;
+        }
         for (let index = 0; index < segment.length; index += 1) {
           const point = segment[index];
           const screen = map.latLngToContainerPoint([point.lat, point.lng]);
@@ -400,6 +409,14 @@ export function EditorMap(props: EditorMapProps) {
           propsRef.current.onStatusMessage('该位置已有轨迹点，已选中它');
           return;
         }
+        if (
+          hit?.kind === 'track' &&
+          hit.layerId === active.id &&
+          pathIsLocked(active.track, hit.segment)
+        ) {
+          propsRef.current.onStatusMessage('该路径已锁定，解锁后才能加点');
+          return;
+        }
         if (hit?.kind === 'track' && hit.layerId === active.id) {
           const vertex: VertexRef = { segment: hit.segment, index: hit.index + 1 };
           propsRef.current.onInsertVertexAt(active.id, hit.segment, hit.index, hit.fraction);
@@ -494,7 +511,15 @@ export function EditorMap(props: EditorMapProps) {
       const hit = layer.hitTest(event.latlng, 8);
       if (hit?.kind === 'vertex') {
         const active = activeLayer();
-        if (active && active.id === hit.layerId && !active.locked && !event.originalEvent.shiftKey && !event.originalEvent.ctrlKey && !event.originalEvent.metaKey) {
+        if (
+          active &&
+          active.id === hit.layerId &&
+          !active.locked &&
+          !pathIsLocked(active.track, hit.vertex.segment) &&
+          !event.originalEvent.shiftKey &&
+          !event.originalEvent.ctrlKey &&
+          !event.originalEvent.metaKey
+        ) {
           dragVertexRef.current = {
             layerId: hit.layerId,
             vertex: hit.vertex,
@@ -621,7 +646,13 @@ export function EditorMap(props: EditorMapProps) {
       if (toolRef.current === 'insert') {
         const active = activeLayer();
         const hit = layer.hitTest(event.latlng, 12);
-        if (active && !active.locked && hit?.kind === 'track' && hit.layerId === active.id) {
+        if (
+          active &&
+          !active.locked &&
+          hit?.kind === 'track' &&
+          hit.layerId === active.id &&
+          !pathIsLocked(active.track, hit.segment)
+        ) {
           const point = pointAtFraction(active.track.segments[hit.segment], hit.index, hit.fraction);
           layer.setState({ insertPreview: point ? { lat: point.lat, lng: point.lng } : null });
         } else {
@@ -735,7 +766,12 @@ export function EditorMap(props: EditorMapProps) {
       }
       if (hit?.kind === 'track') {
         const active = activeLayer();
-        if (active && active.id === hit.layerId && !active.locked) {
+        if (
+          active &&
+          active.id === hit.layerId &&
+          !active.locked &&
+          !pathIsLocked(active.track, hit.segment)
+        ) {
           const point = pointAtFraction(active.track.segments[hit.segment], hit.index, hit.fraction);
           if (point) {
             const vertex: VertexRef = { segment: hit.segment, index: hit.index + 1 };
@@ -851,16 +887,22 @@ export function EditorMap(props: EditorMapProps) {
               : '多个开放端点距离过近，请选择终点锚点：'}
           </p>
           <div className="flex flex-wrap gap-2">
-            {anchorPicker.candidates.map((candidate) => (
-              <button
-                key={`${candidate.anchor.segment}-${candidate.anchor.end}`}
-                type="button"
-                onClick={() => chooseAnchor(candidate)}
-                className="rounded border border-emerald-500/50 px-2 py-1 text-emerald-200 hover:bg-emerald-500/10"
-              >
-                路径 {candidate.anchor.segment + 1} · {candidate.anchor.end === 'start' ? '头部' : '尾部'} · {Math.round(candidate.distance)}px
-              </button>
-            ))}
+            {anchorPicker.candidates.map((candidate) => {
+              const layer = doc.layers.find((item) => item.id === candidate.anchor.layerId);
+              const name =
+                pathMetaAt(layer?.track ?? { segments: [] }, candidate.anchor.segment)?.name ??
+                `路径 ${candidate.anchor.segment + 1}`;
+              return (
+                <button
+                  key={`${candidate.anchor.segment}-${candidate.anchor.end}`}
+                  type="button"
+                  onClick={() => chooseAnchor(candidate)}
+                  className="rounded border border-emerald-500/50 px-2 py-1 text-emerald-200 hover:bg-emerald-500/10"
+                >
+                  {name} · {candidate.anchor.end === 'start' ? '头部' : '尾部'} · {Math.round(candidate.distance)}px
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={() => {

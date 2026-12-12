@@ -41,8 +41,17 @@ import {
   mergeNearbyPaths,
   mergeCoincidentPaths,
   mergePastedPath,
+  movePathOrder,
   nextPathColor,
+  PathLockedError,
+  pathIsLocked,
+  pathIsVisible,
+  pathMetaAt,
+  renamePath,
   setPathColor,
+  setPathLocked,
+  setPathVisible,
+  assertPathEditable,
   type PathCheckResult,
   contiguousSelection,
   deleteSelection,
@@ -181,8 +190,14 @@ export function Editor({
       action();
     } catch (error) {
       if (error instanceof LayerLockedError) notify('该图层已锁定，解锁后才能编辑');
+      else if (error instanceof PathLockedError) notify('该路径已锁定，解锁后才能编辑');
       else notify(error instanceof Error ? error.message : '操作失败');
     }
+  };
+
+  const assertPathsEditable = (track: TrackLayer['track'], segments?: number[]) => {
+    const indices = segments ?? track.segments.map((_, index) => index);
+    for (const index of indices) assertPathEditable(track, index);
   };
 
   const zoomToLayer = (layerId: string) => {
@@ -211,6 +226,16 @@ export function Editor({
     anchor: DrawAnchor | null,
     endAnchor: DrawAnchor | null,
   ) => {
+    if (drawTarget === 'current' && active) {
+      for (const candidate of [anchor, endAnchor]) {
+        if (!candidate) continue;
+        const layer = doc.layers.find((item) => item.id === candidate.layerId);
+        if (layer && pathIsLocked(layer.track, candidate.segment)) {
+          notify('目标路径已锁定，解锁后才能续画或合并');
+          return;
+        }
+      }
+    }
     let points = rawPoints;
     if (demSampling) {
       const zoom = map?.getZoom() ?? 15;
@@ -276,7 +301,7 @@ export function Editor({
         result.overlapCount > 0 ? `，${result.overlapCount} 处重合路径` : ''
       }${
         result.gapCount > 0 ? `，${result.gapCount} 处相近端点（最大 ${Math.round(result.maxGapMeters)} m）` : ''
-      }`,
+      }${result.forkCount > 0 ? `，${result.forkCount} 条分叉路径` : ''}`,
     );
   };
 
@@ -284,6 +309,13 @@ export function Editor({
   const deleteSelected = () => {
     if (!selection) return;
     guard(() => {
+      const layer = doc.layers.find((item) => item.id === selection.layerId);
+      if (layer) {
+        assertPathsEditable(
+          layer.track,
+          [...new Set(selection.vertices.map((vertex) => vertex.segment))],
+        );
+      }
       commit((current) =>
         updateLayerTrack(current, selection.layerId, (track) => deleteSelection(track, selection.vertices)),
       );
@@ -357,29 +389,36 @@ export function Editor({
 
   const splitSelected = () => {
     if (!active || !range) return;
-    const vertex = { segment: range.segment, index: range.start };
-    const { first, second } = splitTrack(active.track, vertex);
-    if (second.segments.length === 0) {
-      notify('选区位置无法分割');
+    const sourceSegment = active.track.segments[range.segment];
+    if (!sourceSegment) return;
+    if (range.start <= 0 || range.start >= sourceSegment.length - 1) {
+      notify('不能在路径端点分割，请选择一个内部点');
       return;
     }
-    const layer = createLayer({
-      name: `${active.name} 2`,
-      track: { segments: second.segments },
-      color: nextColor(doc.layers),
-    });
     guard(() => {
-      commit((current) => {
-        const updated = updateLayerTrack(current, active.id, () => first);
-        return addLayer(updated, layer);
+      assertPathEditable(active.track, range.segment);
+      const { first, second } = splitTrack(active.track, { segment: range.segment, index: range.start });
+      if (second.segments.length === 0) {
+        notify('选区位置无法分割');
+        return;
+      }
+      const baseName = pathMetaAt(active.track, range.segment)?.name ?? `路径 ${range.segment + 1}`;
+      const nextFirst = renamePath(first, range.segment, `${baseName} A`);
+      const nextSecond = renamePath(second, 0, `${baseName} B`);
+      const layer = createLayer({
+        name: `${active.name} 2`,
+        track: nextSecond,
+        color: nextColor(doc.layers),
       });
-      notify('已分割为新图层');
+      commit((current) => addLayer(updateLayerTrack(current, active.id, () => nextFirst), layer));
+      notify(`已分割为「${baseName} A」与「${baseName} B」两个路径图层`);
     });
   };
 
   const simplify = () => {
     if (!active) return;
     guard(() => {
+      assertPathsEditable(active.track);
       commit((current) => updateLayerTrack(current, active.id, (track) => simplifyTrack(track, simplifyTolerance)));
       setSimplifyOpen(false);
       notify('已简化轨迹');
@@ -389,6 +428,7 @@ export function Editor({
   const subdivide = () => {
     if (!active) return;
     guard(() => {
+      assertPathsEditable(active.track);
       let inserted = 0;
       commit((current) =>
         updateLayerTrack(current, active.id, (track) => {
@@ -405,6 +445,7 @@ export function Editor({
   const correct = (correction: Correction) => {
     if (!active || correction === 'none') return;
     guard(() => {
+      assertPathsEditable(active.track);
       commit((current) => applyCorrectionToLayer(current, active.id, correction));
       notify('已完成坐标纠偏');
     });
@@ -454,7 +495,9 @@ export function Editor({
     setSelection({
       layerId: active.id,
       vertices: active.track.segments.flatMap((segment, segmentIndex) =>
-        segment.map((_, index) => ({ segment: segmentIndex, index })),
+        pathIsVisible(active.track, segmentIndex)
+          ? segment.map((_, index) => ({ segment: segmentIndex, index }))
+          : [],
       ),
     });
   };
@@ -526,6 +569,13 @@ export function Editor({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  const pathLockedCount = active
+    ? active.track.segments.reduce(
+        (total, _, index) => total + (pathIsLocked(active.track, index) ? 1 : 0),
+        0,
+      )
+    : 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-slate-950 text-slate-100">
@@ -719,6 +769,8 @@ export function Editor({
             }}
             onMoveVertex={(layerId, vertex, lat, lng) => {
               guard(() => {
+                const layer = doc.layers.find((item) => item.id === layerId);
+                if (layer) assertPathEditable(layer.track, vertex.segment);
                 commit((current) =>
                   updateLayerTrack(current, layerId, (track) => moveVertex(track, vertex, lat, lng)),
                 );
@@ -729,6 +781,8 @@ export function Editor({
             }}
             onInsertVertexAt={(layerId, segment, index, fraction) => {
               guard(() => {
+                const layer = doc.layers.find((item) => item.id === layerId);
+                if (layer) assertPathEditable(layer.track, segment);
                 commit((current) =>
                   updateLayerTrack(current, layerId, (track) => {
                     const inserted = insertPointAtFraction(track, segment, index, fraction);
@@ -764,12 +818,43 @@ export function Editor({
             layer={active}
             stats={stats}
             selection={selection}
-            canSplit={Boolean(range)}
+            canSplit={Boolean(range && active && !pathIsLocked(active.track, range.segment))}
+            pathLockedCount={pathLockedCount}
+            onPathSelect={(index) => {
+              if (!active) return;
+              const segment = active.track.segments[index];
+              if (!segment) return;
+              setSelection({
+                layerId: active.id,
+                vertices: segment.map((_, pointIndex) => ({ segment: index, index: pointIndex })),
+              });
+            }}
+            onPathRename={(index, name) => {
+              if (!active) return;
+              guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => renamePath(track, index, name))));
+            }}
+            onPathVisible={(index, visible) => {
+              if (!active) return;
+              guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => setPathVisible(track, index, visible))));
+            }}
+            onPathLocked={(index, locked) => {
+              if (!active) return;
+              guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => setPathLocked(track, index, locked))));
+            }}
+            onPathMove={(index, delta) => {
+              if (!active) return;
+              const target = index + delta;
+              if (target < 0 || target >= active.track.segments.length) return;
+              guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => movePathOrder(track, index, target))));
+            }}
             onSplit={splitSelected}
             onSelectAll={selectAll}
             onReverse={() => {
               if (!active) return;
-              guard(() => commit((current) => updateLayerTrack(current, active.id, (track) => reverseTrack(track))));
+              guard(() => {
+                assertPathsEditable(active.track);
+                commit((current) => updateLayerTrack(current, active.id, (track) => reverseTrack(track)));
+              });
             }}
             onSimplify={() => setSimplifyOpen(true)}
             onSubdivide={() => setSubdivideOpen(true)}
@@ -781,6 +866,10 @@ export function Editor({
             }}
             onJoin={() => {
               if (!active) return;
+              if (pathLockedCount > 0) {
+                notify('图层中存在锁定路径，请先解锁后再合并');
+                return;
+              }
               const merged = mergeCoincidentPaths(active.track);
               if (merged.merges > 0) {
                 guard(() => {
@@ -810,6 +899,10 @@ export function Editor({
             }}
             onClear={() => {
               if (!active) return;
+              if (pathLockedCount > 0) {
+                notify('图层中存在锁定路径，请先解锁后再清空');
+                return;
+              }
               if (!window.confirm(`清空图层「${active.name}」的轨迹？标注点会保留。`)) return;
               guard(() => commit((current) => updateLayerTrack(current, active.id, () => emptyTrack())));
             }}

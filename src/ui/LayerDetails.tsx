@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react';
 import { POI_META, POI_TYPES } from '../domain/constants';
 import type { Correction, LayerStats, Poi, Selection, TrackLayer } from '../domain/types';
-import { pathColorAt, type PathCheckResult } from '../domain/track';
+import { pathColorAt, pathMetaAt, pathStats, type PathCheckResult } from '../domain/track';
 import { formatDateTime, formatDistance } from '../lib/format';
 
 interface LayerDetailsProps {
@@ -16,6 +17,12 @@ interface LayerDetailsProps {
   onJoin: () => void;
   onCheckPaths: () => void;
   onPathColor: (index: number, color: string) => void;
+  onPathSelect: (index: number) => void;
+  onPathRename: (index: number, name: string) => void;
+  onPathVisible: (index: number, visible: boolean) => void;
+  onPathLocked: (index: number, locked: boolean) => void;
+  onPathMove: (index: number, delta: -1 | 1) => void;
+  pathLockedCount: number;
   pathCheck: PathCheckResult | null;
   onClear: () => void;
   onExport: () => void;
@@ -36,6 +43,7 @@ export function LayerDetails(props: LayerDetailsProps) {
     );
   }
   const locked = layer.locked;
+  const hasLockedPaths = props.pathLockedCount > 0;
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3">
@@ -75,25 +83,40 @@ export function LayerDetails(props: LayerDetailsProps) {
 
       {layer.track.segments.length > 0 ? (
         <div className="rounded-xl border border-slate-700/60 bg-slate-900/70 p-3" data-testid="path-colors">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-400">路径颜色</h3>
-          <div className="max-h-40 space-y-1 overflow-y-auto pr-1 scrollbar-thin">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-widest text-slate-400">路径</h3>
+            <span className="text-[10px] text-slate-500">{layer.track.segments.length} 条</span>
+          </div>
+          <div className="max-h-64 space-y-1 overflow-y-auto pr-1 scrollbar-thin" data-testid="path-list">
             {layer.track.segments.map((segment, index) => (
-              <div key={index} className="flex items-center gap-2 rounded px-1 py-1 text-[11px] text-slate-300">
-                <input
-                  type="color"
-                  data-testid={`path-color-${index}`}
-                  aria-label={`路径 ${index + 1} 颜色`}
-                  value={pathColorAt(layer.track, index, layer.color)}
-                  disabled={locked}
-                  onChange={(event) => props.onPathColor(index, event.target.value)}
-                  className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0 disabled:cursor-not-allowed"
-                />
-                <span className="min-w-0 flex-1 truncate">路径 {index + 1}</span>
-                <span className="shrink-0 text-slate-500">{segment.length} 点</span>
-              </div>
+              <PathRow
+                key={layer.track.pathIds?.[index] ?? index}
+                index={index}
+                pointCount={segment.length}
+                active={Boolean(
+                  props.selection?.layerId === layer.id &&
+                    props.selection.vertices.some((vertex) => vertex.segment === index),
+                )}
+                color={pathColorAt(layer.track, index, layer.color)}
+                name={pathMetaAt(layer.track, index)?.name ?? `路径 ${index + 1}`}
+                visible={pathMetaAt(layer.track, index)?.visible ?? true}
+                pathLocked={pathMetaAt(layer.track, index)?.locked ?? false}
+                layerLocked={locked}
+                canMoveUp={index > 0}
+                canMoveDown={index < layer.track.segments.length - 1}
+                stats={pathStats(layer.track, index)}
+                onSelect={() => props.onPathSelect(index)}
+                onColor={(color) => props.onPathColor(index, color)}
+                onRename={(name) => props.onPathRename(index, name)}
+                onVisible={(visible) => props.onPathVisible(index, visible)}
+                onLocked={(value) => props.onPathLocked(index, value)}
+                onMove={(delta) => props.onPathMove(index, delta)}
+              />
             ))}
           </div>
-          <p className="mt-1 text-[10px] text-slate-500">路径颜色仅用于网页编辑，不写入 GPX。</p>
+          <p className="mt-1 text-[10px] text-slate-500">
+            路径颜色仅用于网页编辑，不写入 GPX；隐藏路径仍会出现在导出默认选择中。
+          </p>
         </div>
       ) : null}
 
@@ -106,22 +129,22 @@ export function LayerDetails(props: LayerDetailsProps) {
           <Action disabled={locked || !props.canSplit} onClick={props.onSplit} title="需要一个连续的选区">
             分割成新图层
           </Action>
-          <Action disabled={locked} onClick={props.onReverse}>
+          <Action disabled={locked || hasLockedPaths} onClick={props.onReverse}>
             反向
           </Action>
-          <Action disabled={locked} onClick={props.onSimplify}>
+          <Action disabled={locked || hasLockedPaths} onClick={props.onSimplify}>
             简化…
           </Action>
-          <Action disabled={locked || layer.track.segments.length === 0} onClick={props.onSubdivide} title="按最大间距等分超长线段并插入插值点">
+          <Action disabled={locked || hasLockedPaths || layer.track.segments.length === 0} onClick={props.onSubdivide} title="按最大间距等分超长线段并插入插值点">
             细分长线段…
           </Action>
-          <Action disabled={locked} onClick={props.onJoin} title="只合并端点相接的路径，不插入直线">
+          <Action disabled={locked || hasLockedPaths} onClick={props.onJoin} title="只合并端点相接的路径，不插入直线">
             合并相接路径
           </Action>
           <Action onClick={props.onCheckPaths} title="检查路径数量与游离点">
             检查路径
           </Action>
-          <Action disabled={locked} onClick={props.onClear} danger>
+          <Action disabled={locked || hasLockedPaths} onClick={props.onClear} danger>
             清空轨迹
           </Action>
           <Action onClick={props.onZoom}>缩放到图层</Action>
@@ -131,13 +154,13 @@ export function LayerDetails(props: LayerDetailsProps) {
           <div
             data-testid="path-check-result"
             className={`mt-2 rounded-lg border px-2.5 py-2 text-[11px] leading-5 ${
-              props.pathCheck.pathCount === 1 && props.pathCheck.orphanPointCount === 0
+              props.pathCheck.pathCount === 1 && props.pathCheck.orphanPointCount === 0 && props.pathCheck.forkCount === 0
                 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
                 : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
             }`}
           >
             <p className="font-medium">
-              {props.pathCheck.pathCount === 1 && props.pathCheck.orphanPointCount === 0
+              {props.pathCheck.pathCount === 1 && props.pathCheck.orphanPointCount === 0 && props.pathCheck.forkCount === 0
                 ? '路径完整：只有一条路径'
                 : `存在 ${props.pathCheck.pathCount} 条路径${props.pathCheck.orphanPointCount > 0 ? `、${props.pathCheck.orphanPointCount} 个游离点` : ''}`}
             </p>
@@ -148,6 +171,7 @@ export function LayerDetails(props: LayerDetailsProps) {
               {props.pathCheck.gapCount > 0
                 ? ` · 相近端点 ${props.pathCheck.gapCount} 处（最大 ${Math.round(props.pathCheck.maxGapMeters)} m）`
                 : ''}
+              {props.pathCheck.forkCount > 0 ? ` · 分叉路径 ${props.pathCheck.forkCount} 条` : ''}
             </p>
           </div>
         ) : null}
@@ -168,7 +192,7 @@ export function LayerDetails(props: LayerDetailsProps) {
         </p>
         <div className="flex gap-1.5 text-[11px]">
           <Action
-            disabled={layer.origin.correction !== 'none' || locked}
+            disabled={layer.origin.correction !== 'none' || locked || hasLockedPaths}
             onClick={() => {
               if (window.confirm('将按 GCJ-02 → WGS84 纠偏整个图层，可撤销。继续吗？')) props.onCorrect('gcj02');
             }}
@@ -176,7 +200,7 @@ export function LayerDetails(props: LayerDetailsProps) {
             GCJ-02 纠偏
           </Action>
           <Action
-            disabled={layer.origin.correction !== 'none' || locked}
+            disabled={layer.origin.correction !== 'none' || locked || hasLockedPaths}
             onClick={() => {
               if (window.confirm('将按 BD-09 → WGS84 纠偏整个图层，可撤销。继续吗？')) props.onCorrect('bd09');
             }}
@@ -250,6 +274,150 @@ export function LayerDetails(props: LayerDetailsProps) {
             })}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function PathRow({
+  index,
+  pointCount,
+  active,
+  color,
+  name,
+  visible,
+  pathLocked,
+  layerLocked,
+  canMoveUp,
+  canMoveDown,
+  stats,
+  onSelect,
+  onColor,
+  onRename,
+  onVisible,
+  onLocked,
+  onMove,
+}: {
+  index: number;
+  pointCount: number;
+  active: boolean;
+  color: string;
+  name: string;
+  visible: boolean;
+  pathLocked: boolean;
+  layerLocked: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  stats: { distanceMeters: number; elevationGainMeters: number };
+  onSelect: () => void;
+  onColor: (color: string) => void;
+  onRename: (name: string) => void;
+  onVisible: (visible: boolean) => void;
+  onLocked: (locked: boolean) => void;
+  onMove: (delta: -1 | 1) => void;
+}) {
+  const [draftName, setDraftName] = useState(name);
+  useEffect(() => setDraftName(name), [name]);
+
+  const commitName = () => {
+    const trimmed = draftName.trim();
+    if (trimmed && trimmed !== name) onRename(trimmed);
+    else setDraftName(name);
+  };
+
+  return (
+    <div
+      data-testid={`path-row-${index}`}
+      className={`rounded border px-1.5 py-1 text-[11px] transition ${
+        active ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-slate-800 bg-slate-950/40 hover:bg-slate-800/40'
+      }`}
+      onClick={onSelect}
+    >
+      <div className="flex min-w-0 items-center gap-1.5">
+        <input
+          type="color"
+          data-testid={`path-color-${index}`}
+          aria-label={`路径 ${index + 1} 颜色`}
+          value={color}
+          disabled={layerLocked}
+          onClick={(event) => event.stopPropagation()}
+          onChange={(event) => onColor(event.target.value)}
+          className="h-4 w-4 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+        />
+        <input
+          data-testid={`path-name-${index}`}
+          value={draftName}
+          onClick={(event) => event.stopPropagation()}
+          onChange={(event) => setDraftName(event.target.value)}
+          onBlur={commitName}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+            if (event.key === 'Escape') {
+              setDraftName(name);
+              event.currentTarget.blur();
+            }
+          }}
+          className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-slate-200 outline-none hover:border-slate-700 focus:border-emerald-500"
+          aria-label={`路径 ${index + 1} 名称`}
+        />
+        <span className="shrink-0 text-[10px] text-slate-500">{pointCount} 点</span>
+      </div>
+      <div className="mt-1 flex min-w-0 items-center gap-1 text-[10px] text-slate-500">
+        <button
+          type="button"
+          data-testid={`path-visible-${index}`}
+          aria-label={visible ? '隐藏路径' : '显示路径'}
+          title={visible ? '隐藏路径' : '显示路径'}
+          onClick={(event) => {
+            event.stopPropagation();
+            onVisible(!visible);
+          }}
+          className={`rounded px-1 ${visible ? 'text-slate-300 hover:bg-slate-700/60' : 'text-slate-600 hover:bg-slate-700/60'}`}
+        >
+          {visible ? '◉' : '○'}
+        </button>
+        <button
+          type="button"
+          data-testid={`path-lock-${index}`}
+          aria-label={pathLocked ? '解锁路径' : '锁定路径'}
+          title={pathLocked ? '解锁路径' : '锁定路径'}
+          onClick={(event) => {
+            event.stopPropagation();
+            onLocked(!pathLocked);
+          }}
+          className={`rounded px-1 ${pathLocked ? 'text-amber-300 hover:bg-slate-700/60' : 'text-slate-600 hover:bg-slate-700/60'}`}
+        >
+          {pathLocked ? '🔒' : '🔓'}
+        </button>
+        <span data-testid={`path-stats-${index}`} className="min-w-0 flex-1 truncate">
+          {formatDistance(stats.distanceMeters)} · 爬升 {Math.round(stats.elevationGainMeters)} m
+        </span>
+        <button
+          type="button"
+          data-testid={`path-up-${index}`}
+          aria-label="路径上移"
+          disabled={!canMoveUp}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMove(-1);
+          }}
+          className="rounded px-1 text-slate-400 hover:bg-slate-700/60 disabled:opacity-25"
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          data-testid={`path-down-${index}`}
+          aria-label="路径下移"
+          disabled={!canMoveDown}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMove(1);
+          }}
+          className="rounded px-1 text-slate-400 hover:bg-slate-700/60 disabled:opacity-25"
+        >
+          ↓
+        </button>
       </div>
     </div>
   );
