@@ -2,7 +2,7 @@
 
 桌面浏览器的轨迹规划与编辑工作台：叠加他人轨迹、截取片段、修正自己的记录、手绘新线路，导出与 TrailGuardian Android 兼容的 GPX。
 
-当前状态：**v1 已实现**，单测、Playwright 验收与生产构建通过。
+当前版本：**1.0.0**（见 [`VERSION`](./VERSION)，变更记录见 [`CHANGELOG.md`](./CHANGELOG.md)）。单测、Playwright 验收与生产构建通过。
 
 ## 功能
 

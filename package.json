@@ -1,9 +1,9 @@
 {
   "name": "trail-guardian-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
-  "description": "\u91ce\u5f84\u5de5\u574a - \u8f68\u8ff9\u89c4\u5212\u4e0e\u7f16\u8f91\u5de5\u4f5c\u53f0",
+  "description": "野径工坊 - 轨迹规划与编辑工作台",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
