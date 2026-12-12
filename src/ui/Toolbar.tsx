@@ -20,6 +20,7 @@ const TOOLS: Array<{ id: EditorTool; label: string; key: string; icon: string }>
   { id: 'insert', label: '加点', key: 'I', icon: '＋' },
   { id: 'draw', label: '点击连线', key: 'D', icon: '⌁' },
   { id: 'freehand', label: '自由手绘', key: 'F', icon: '✎' },
+  { id: 'connect', label: '连接路径', key: 'C', icon: '🔗' },
   { id: 'poi', label: '标注点', key: 'P', icon: '◉' },
 ];
 
@@ -75,7 +76,7 @@ export function Toolbar({
         </label>
       ) : null}
 
-      {tool === 'draw' || tool === 'freehand' ? (
+      {tool === 'draw' || tool === 'freehand' || tool === 'connect' ? (
         <label className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-300">
           <input
             type="checkbox"

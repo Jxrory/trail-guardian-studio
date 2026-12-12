@@ -10,12 +10,13 @@ import type {
   VertexRef,
 } from '../domain/types';
 import { effectiveLayerLocked, effectiveLayerVisible } from '../domain/document';
-import { moveVertex, pathIsLocked, pathIsVisible, pathMetaAt, pointAtFraction, trackOpenEnds } from '../domain/track';
+import type { PathConnectEnds, PathEndSide } from '../domain/track';
+import { bestConnectEnds, moveVertex, pathIsLocked, pathIsVisible, pathMetaAt, pointAtFraction, trackOpenEnds } from '../domain/track';
 import { simplifySegment } from '../domain/geo';
 import { MapView } from './MapView';
 import { TrackCanvasLayer, type HitResult } from './TrackCanvasLayer';
 
-export type EditorTool = 'select' | 'insert' | 'draw' | 'freehand' | 'poi';
+export type EditorTool = 'select' | 'insert' | 'draw' | 'freehand' | 'poi' | 'connect';
 
 interface EditorMapProps {
   doc: PlanDocument;
@@ -39,8 +40,29 @@ interface EditorMapProps {
   onMoveVertex: (layerId: string, vertex: VertexRef, lat: number, lng: number) => void;
   onMovePoi: (layerId: string, poiId: string, lat: number, lng: number) => void;
   onInsertVertexAt: (layerId: string, segment: number, index: number, fraction: number) => void;
+  onConnect: (request: ConnectRequest) => void;
+  connectPreset?: ConnectPreset | null;
   onStatusMessage: (message: string | null) => void;
   onMapReady?: (map: L.Map) => void;
+}
+
+export interface ConnectRequest extends PathConnectEnds {
+  layerId: string;
+}
+
+export interface ConnectPreset {
+  layerId: string;
+  aPath: number;
+  bPath: number;
+  nonce: number;
+}
+
+interface ConnectTarget {
+  layerId: string;
+  pathIndex: number;
+  end: PathEndSide;
+  point: TrackPoint;
+  locked: boolean;
 }
 
 const SNAP_PX = 12;
@@ -77,6 +99,7 @@ export function EditorMap(props: EditorMapProps) {
   const [map, setMap] = useState<L.Map | null>(null);
   const [draftActive, setDraftActive] = useState(false);
   const [anchorPicker, setAnchorPicker] = useState<{ candidates: OpenEndCandidate[]; mode: 'start' | 'end' } | null>(null);
+  const [connectPreview, setConnectPreview] = useState<ConnectRequest | null>(null);
   const canvasRef = useRef<TrackCanvasLayer | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -95,6 +118,8 @@ export function EditorMap(props: EditorMapProps) {
   const dragPoiRef = useRef<DragPoiState | null>(null);
   const boxRef = useRef<{ start: L.LatLng; end: L.LatLng } | null>(null);
   const lassoRef = useRef<L.LatLng[] | null>(null);
+  const connectFirstRef = useRef<ConnectTarget | null>(null);
+  const connectStarterRef = useRef<(preset: ConnectPreset) => void>(() => undefined);
   const pressRef = useRef<{ point: L.Point; latlng: L.LatLng } | null>(null);
   const suppressClickRef = useRef(false);
   const snapRef = useRef<{ lat: number; lng: number } | null>(null);
@@ -113,6 +138,91 @@ export function EditorMap(props: EditorMapProps) {
     map.doubleClickZoom.disable();
 
     const activeLayer = () => docRef.current.layers.find((item) => item.id === docRef.current.activeLayerId);
+
+    const resetConnect = () => {
+      connectFirstRef.current = null;
+      setConnectPreview(null);
+      layer.setState({ connectStart: null, connectPreview: null });
+    };
+
+    const showConnectPreview = (layerId: string, aPath: number, bPath: number) => {
+      const layerOfConnect = docRef.current.layers.find((item) => item.id === layerId);
+      if (!layerOfConnect) return false;
+      const ends = bestConnectEnds(layerOfConnect.track, aPath, bPath);
+      if (!ends) return false;
+      const request: ConnectRequest = { layerId, ...ends };
+      connectFirstRef.current = null;
+      setConnectPreview(request);
+      layer.setState({
+        connectStart: null,
+        connectPreview: {
+          from: { lat: ends.from.lat, lng: ends.from.lng },
+          to: { lat: ends.to.lat, lng: ends.to.lng },
+          warning: ends.distanceMeters > 200,
+        },
+      });
+      return true;
+    };
+
+    const findConnectTarget = (latlng: L.LatLng): ConnectTarget | null => {
+      const target = map.latLngToContainerPoint(latlng);
+      let best: (ConnectTarget & { distance: number }) | null = null;
+      for (const layerOfConnect of docRef.current.layers) {
+        if (!effectiveLayerVisible(docRef.current, layerOfConnect)) continue;
+        for (const [segmentIndex, segment] of layerOfConnect.track.segments.entries()) {
+          if (
+            segment.length < 2 ||
+            !pathIsVisible(layerOfConnect.track, segmentIndex)
+          ) {
+            continue;
+          }
+          if (
+            segment[0].lat === segment[segment.length - 1].lat &&
+            segment[0].lng === segment[segment.length - 1].lng
+          ) {
+            continue;
+          }
+          for (const end of ['start', 'end'] as const) {
+            const point = end === 'start' ? segment[0] : segment[segment.length - 1];
+            const screen = map.latLngToContainerPoint([point.lat, point.lng]);
+            const distance = Math.hypot(screen.x - target.x, screen.y - target.y);
+            if (distance <= SNAP_PX + 4 && (!best || distance < best.distance)) {
+              best = {
+                layerId: layerOfConnect.id,
+                pathIndex: segmentIndex,
+                end,
+                point,
+                distance,
+                locked:
+                  effectiveLayerLocked(docRef.current, layerOfConnect) ||
+                  pathIsLocked(layerOfConnect.track, segmentIndex),
+              };
+            }
+          }
+        }
+      }
+      return best
+        ? {
+            layerId: best.layerId,
+            pathIndex: best.pathIndex,
+            end: best.end,
+            point: best.point,
+            locked: best.locked,
+          }
+        : null;
+    };
+
+    connectStarterRef.current = (preset) => {
+      const layerOfConnect = docRef.current.layers.find((item) => item.id === preset.layerId);
+      if (!layerOfConnect) return;
+      if (effectiveLayerLocked(docRef.current, layerOfConnect)) {
+        propsRef.current.onStatusMessage('图层或所在组已锁定，解锁后才能连接');
+        return;
+      }
+      if (!showConnectPreview(preset.layerId, preset.aPath, preset.bPath)) {
+        propsRef.current.onStatusMessage('这两条路径没有可连接的开放端点');
+      }
+    };
 
     const findSnap = (latlng: L.LatLng, zoom: number): { lat: number; lng: number } | null => {
       const target = map.latLngToContainerPoint(latlng);
@@ -229,7 +339,8 @@ export function EditorMap(props: EditorMapProps) {
         toolRef.current === 'draw' ||
         toolRef.current === 'freehand' ||
         toolRef.current === 'poi' ||
-        toolRef.current === 'insert'
+        toolRef.current === 'insert' ||
+        toolRef.current === 'connect'
       ) {
         container.style.cursor = 'crosshair';
         return;
@@ -310,6 +421,7 @@ export function EditorMap(props: EditorMapProps) {
       }
       if (event.key === 'Escape') {
         cancelDraw();
+        resetConnect();
         boxRef.current = null;
         lassoRef.current = null;
         layer.setState({ box: null, lassoPoints: null });
@@ -330,6 +442,61 @@ export function EditorMap(props: EditorMapProps) {
         return;
       }
       const currentTool = toolRef.current;
+      if (currentTool === 'connect') {
+        if (connectPreview) return;
+        const hit = findConnectTarget(event.latlng);
+        if (!hit) {
+          propsRef.current.onStatusMessage('请点击路径端点附近选择要连接的路径');
+          return;
+        }
+        if (hit.locked) {
+          propsRef.current.onStatusMessage('该路径或图层已锁定，解锁后才能连接');
+          return;
+        }
+        const first = connectFirstRef.current;
+        if (!first) {
+          connectFirstRef.current = hit;
+          layer.setState({ connectStart: { lat: hit.point.lat, lng: hit.point.lng }, connectPreview: null });
+          propsRef.current.onStatusMessage('已选择第一条路径，请点击第二条路径的端点');
+          return;
+        }
+        if (first.layerId !== hit.layerId) {
+          propsRef.current.onStatusMessage('只能在同一图层内连接两条路径');
+          return;
+        }
+        if (first.pathIndex === hit.pathIndex && first.end === hit.end) {
+          propsRef.current.onStatusMessage('请选择另一条路径或同一路径的另一端');
+          return;
+        }
+        const layerOfConnect = docRef.current.layers.find((item) => item.id === hit.layerId);
+        if (!layerOfConnect) return;
+        const ends = bestConnectEnds(layerOfConnect.track, first.pathIndex, hit.pathIndex);
+        if (!ends) {
+          propsRef.current.onStatusMessage('这两条路径没有可连接的开放端点');
+          return;
+        }
+        if (ends.distanceMeters > 5000) {
+          resetConnect();
+          propsRef.current.onStatusMessage('端点距离超过 5 km，不能直线连接；请改用手绘');
+          return;
+        }
+        const request: ConnectRequest = { layerId: hit.layerId, ...ends };
+        setConnectPreview(request);
+        layer.setState({
+          connectStart: null,
+          connectPreview: {
+            from: { lat: ends.from.lat, lng: ends.from.lng },
+            to: { lat: ends.to.lat, lng: ends.to.lng },
+            warning: ends.distanceMeters > 200,
+          },
+        });
+        propsRef.current.onStatusMessage(
+          ends.distanceMeters > 200
+            ? `较长直线连接 ${Math.round(ends.distanceMeters)} m，请确认`
+            : `准备连接 ${Math.round(ends.distanceMeters)} m`,
+        );
+        return;
+      }
       if (currentTool === 'draw') {
         if (anchorPickerRef.current) return;
 
@@ -792,6 +959,7 @@ export function EditorMap(props: EditorMapProps) {
     map.on('dblclick', handleDoubleClick);
 
     return () => {
+      connectStarterRef.current = () => undefined;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       map.off('click', handleClick);
@@ -823,6 +991,12 @@ export function EditorMap(props: EditorMapProps) {
     if (map) map.getContainer().style.cursor = tool === 'select' ? '' : 'crosshair';
   }, [tool, props.drawTarget, map]);
 
+  const cancelConnect = () => {
+    connectFirstRef.current = null;
+    setConnectPreview(null);
+    canvasRef.current?.setState({ connectStart: null, connectPreview: null });
+  };
+
   const chooseAnchor = (candidate: OpenEndCandidate) => {
     const mode = anchorPicker?.mode ?? 'start';
     if (mode === 'start') {
@@ -850,7 +1024,16 @@ export function EditorMap(props: EditorMapProps) {
 
   useEffect(() => {
     if (tool !== 'insert') canvasRef.current?.setState({ insertPreview: null });
+    if (tool !== 'connect') {
+      connectFirstRef.current = null;
+      setConnectPreview(null);
+      canvasRef.current?.setState({ connectStart: null, connectPreview: null });
+    }
   }, [tool]);
+
+  useEffect(() => {
+    if (props.connectPreset) connectStarterRef.current(props.connectPreset);
+  }, [props.connectPreset?.nonce]);
 
   return (
     <div className="relative h-full w-full">
@@ -869,6 +1052,14 @@ export function EditorMap(props: EditorMapProps) {
           props.onMapReady?.(instance);
         }}
       />
+      {tool === 'connect' && !connectPreview ? (
+        <div
+          className="pointer-events-none absolute bottom-6 left-1/2 z-[500] -translate-x-1/2 rounded-lg border border-emerald-500/40 bg-slate-900/95 px-3 py-1.5 text-xs text-slate-200 shadow-xl"
+          data-testid="connect-hint"
+        >
+          点击第一条路径的端点，再点击第二条路径的端点；两端会自动取最近组合
+        </div>
+      ) : null}
       {tool === 'insert' ? (
         <div
           className="pointer-events-none absolute bottom-6 left-1/2 z-[500] -translate-x-1/2 rounded-lg border border-emerald-500/40 bg-slate-900/95 px-3 py-1.5 text-xs text-slate-200 shadow-xl"
@@ -914,6 +1105,65 @@ export function EditorMap(props: EditorMapProps) {
             >
               取消
             </button>
+          </div>
+        </div>
+      ) : null}
+      {connectPreview ? (
+        <div
+          className={`absolute bottom-20 left-1/2 z-[500] w-[min(30rem,calc(100%-2rem))] -translate-x-1/2 rounded-xl border p-3 text-xs shadow-xl ${
+            connectPreview.distanceMeters > 200
+              ? 'border-amber-500/60 bg-amber-950/90 text-amber-100'
+              : 'border-emerald-500/50 bg-slate-900/95 text-slate-200'
+          }`}
+          data-testid="connect-preview"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-medium" data-testid="connect-distance">
+                {connectPreview.aPath === connectPreview.bPath
+                  ? '将形成闭合环'
+                  : `连接两条路径：${connectPreview.distanceMeters < 1000
+                      ? `${Math.round(connectPreview.distanceMeters)} m`
+                      : `${(connectPreview.distanceMeters / 1000).toFixed(2)} km`}`}
+              </p>
+              {connectPreview.distanceMeters <= 1 ? (
+                <p className="mt-1 text-[11px] text-slate-400">端点重合，将合并并去除重复接点。</p>
+              ) : connectPreview.distanceMeters > 200 ? (
+                <p className="mt-1 text-[11px] text-amber-200" data-testid="connect-warning">
+                  较长直线连接，不代表真实路径。超过 5 km 将被拒绝。
+                </p>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 gap-1.5">
+              <button
+                type="button"
+                data-testid="connect-cancel"
+                onClick={cancelConnect}
+                className="rounded border border-slate-600 px-2 py-1 text-slate-300 hover:bg-slate-800"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                data-testid="connect-confirm"
+                onClick={() => {
+                  const request = connectPreview;
+                  cancelConnect();
+                  props.onConnect(request);
+                }}
+                className={`rounded px-2 py-1 font-semibold ${
+                  connectPreview.distanceMeters > 200
+                    ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                    : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                }`}
+              >
+                {connectPreview.aPath === connectPreview.bPath
+                  ? '闭合成环'
+                  : connectPreview.distanceMeters <= 200
+                    ? '连接'
+                    : '仍要连接'}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

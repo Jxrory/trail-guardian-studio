@@ -3,7 +3,7 @@
 **Roadmap:** V2-D
 **Priority:** P0
 **Blocked by:** 01, 02.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -45,4 +45,6 @@
 - Firefox：端点吸附与预览。
 
 ## Comments
+
+- 2026-12-13：完成“连接路径”工具、最近端点自动方向、≤1m/1–200m/200m–5km/>5km 分级、同路径闭合成环、DEM 连接线插值（≤50m）、锁定保护、500m 断点候选与地图预览。新增 4 个 domain 单测与 6 个 Playwright 用例；Chromium 40 例、Firefox 6 例、构建全通过。
 

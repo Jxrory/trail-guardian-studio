@@ -31,6 +31,7 @@ interface LayerDetailsProps {
   onLegDelete: (legId: string) => void;
   pathLockedCount: number;
   pace: PaceSettings;
+  onFindGaps: () => void;
   pathCheck: PathCheckResult | null;
   onClear: () => void;
   onExport: () => void;
@@ -216,6 +217,9 @@ export function LayerDetails(props: LayerDetailsProps) {
           </Action>
           <Action onClick={props.onCheckPaths} title="检查路径数量与游离点">
             检查路径
+          </Action>
+          <Action onClick={props.onFindGaps} title="查找 500m 内的断点候选" disabled={layer.track.segments.length < 2}>
+            查找断点
           </Action>
           <Action disabled={locked || hasLockedPaths} onClick={props.onClear} danger>
             清空轨迹

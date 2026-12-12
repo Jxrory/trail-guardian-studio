@@ -54,6 +54,7 @@ import {
   findPathGaps,
   mergeNearbyPaths,
   mergeCoincidentPaths,
+  connectPathPair,
   mergePastedPath,
   movePathOrder,
   nextPathColor,
@@ -80,12 +81,12 @@ import {
   subdivideLongSegments,
   simplifyTrack,
 } from '../domain/track';
-import { trackDistanceMeters } from '../domain/geo';
+import { interpolatePoint, trackDistanceMeters } from '../domain/geo';
 import { parseTrackFile } from '../io/gpx';
 import { backupFileName, serializeDocumentBackup } from '../io/documentBackup';
 import { downloadBlob } from '../io/download';
 import { sampleElevation } from '../map/terrainSampler';
-import { EditorMap, type EditorTool } from '../map/EditorMap';
+import { EditorMap, type ConnectRequest, type EditorTool } from '../map/EditorMap';
 import { useEditorStore } from '../store/editorStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { ImportDialog } from './ImportDialog';
@@ -94,6 +95,7 @@ import { ExportDialog } from './ExportDialog';
 import { VersionDialog } from './VersionDialog';
 import { PlanSummary } from './PlanSummary';
 import { PaceDialog } from './PaceDialog';
+import { GapDialog } from './GapDialog';
 import type { DocumentVersion } from '../persistence/versionPolicy';
 import { LayerPanel } from './LayerPanel';
 import { LayerDetails } from './LayerDetails';
@@ -147,6 +149,13 @@ export function Editor({
   const [exportLayerIds, setExportLayerIds] = useState<string[] | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [paceOpen, setPaceOpen] = useState(false);
+  const [gapOpen, setGapOpen] = useState(false);
+  const [connectPreset, setConnectPreset] = useState<{
+    layerId: string;
+    aPath: number;
+    bPath: number;
+    nonce: number;
+  } | null>(null);
   const [simplifyOpen, setSimplifyOpen] = useState(false);
   const [simplifyTolerance, setSimplifyTolerance] = useState(5);
   const [subdivideOpen, setSubdivideOpen] = useState(false);
@@ -306,6 +315,56 @@ export function Editor({
       const mergeText = merges > 0 ? `，合并了 ${merges} 处相接路径` : '';
       const closeText = closed ? '，路径已闭合' : '';
       notify(`${action}${mergeText}${closeText}`);
+    });
+  };
+
+  const handleConnect = async (request: ConnectRequest) => {
+    const layer = doc.layers.find((item) => item.id === request.layerId);
+    if (!layer) return;
+    if (effectiveLayerLocked(doc, layer)) {
+      notify('图层或所在组已锁定，解锁后才能连接');
+      return;
+    }
+    if (
+      pathIsLocked(layer.track, request.aPath) ||
+      (request.bPath !== request.aPath && pathIsLocked(layer.track, request.bPath))
+    ) {
+      notify('目标路径已锁定，解锁后才能连接');
+      return;
+    }
+    if (request.distanceMeters > 5000) {
+      notify('端点距离超过 5 km，不能直线连接；请改用手绘');
+      return;
+    }
+
+    let connector: TrackPoint[] = [];
+    if (demSampling && request.distanceMeters > 1) {
+      const steps = Math.max(1, Math.ceil(request.distanceMeters / 50));
+      const drafts = Array.from({ length: steps - 1 }, (_, index) => {
+        const fraction = (index + 1) / steps;
+        return interpolatePoint(request.from, request.to, fraction);
+      });
+      const zoom = map?.getZoom() ?? 15;
+      const elevations = await Promise.all(
+        drafts.map((point) => sampleElevation(point.lat, point.lng, zoom)),
+      );
+      connector = drafts.map((point, index) => ({ ...point, ele: elevations[index], time: null }));
+      if (elevations.every((ele) => ele === null)) {
+        notify('无法从 DEM 获取海拔，连接线将保留空海拔');
+      }
+    }
+
+    guard(() => {
+      commit((current) =>
+        updateLayerTrack(current, layer.id, (track) =>
+          connectPathPair(track, request, connector).track,
+        ),
+      );
+      notify(
+        request.aPath === request.bPath
+          ? '已闭合成环'
+          : `已连接两条路径（${Math.round(request.distanceMeters)} m）`,
+      );
     });
   };
 
@@ -591,6 +650,7 @@ export function Editor({
         const key = event.key.toLowerCase();
         if (key === 'v') actionsRef.current.setTool('select');
         if (key === 'i') actionsRef.current.setTool('insert');
+        if (key === 'c') actionsRef.current.setTool('connect');
         if (key === 'd') actionsRef.current.setTool('draw');
         if (key === 'f') actionsRef.current.setTool('freehand');
         if (key === 'p') actionsRef.current.setTool('poi');
@@ -858,6 +918,8 @@ export function Editor({
             onMovePoi={(layerId, poiId, lat, lng) => {
               guard(() => commit((current) => updatePoi(current, layerId, poiId, { lat, lng })));
             }}
+            onConnect={(request) => void handleConnect(request)}
+            connectPreset={connectPreset}
             onInsertVertexAt={(layerId, segment, index, fraction) => {
               guard(() => {
                 const layer = doc.layers.find((item) => item.id === layerId);
@@ -911,6 +973,7 @@ export function Editor({
             )}
             pathLockedCount={pathLockedCount}
             pace={settings.pace}
+            onFindGaps={() => setGapOpen(true)}
             onPathSelect={(index) => {
               if (!active) return;
               const segment = active.track.segments[index];
@@ -1138,6 +1201,22 @@ export function Editor({
 
       {exportLayerIds ? (
         <ExportDialog doc={doc} initialLayerIds={exportLayerIds} onClose={() => setExportLayerIds(null)} />
+      ) : null}
+      {gapOpen && active ? (
+        <GapDialog
+          layer={active}
+          onClose={() => setGapOpen(false)}
+          onPreview={(gap) => {
+            setGapOpen(false);
+            setTool('connect');
+            setConnectPreset({
+              layerId: active.id,
+              aPath: gap.fromPath,
+              bPath: gap.toPath,
+              nonce: Date.now(),
+            });
+          }}
+        />
       ) : null}
       {paceOpen ? (
         <PaceDialog

@@ -992,6 +992,113 @@ export function applyDrawnPath(
   return { track: next, merges, closed };
 }
 
+export type PathEndSide = 'start' | 'end';
+
+export interface PathConnectEnds {
+  aPath: number;
+  aEnd: PathEndSide;
+  bPath: number;
+  bEnd: PathEndSide;
+  from: TrackPoint;
+  to: TrackPoint;
+  distanceMeters: number;
+}
+
+export interface PathConnectResult {
+  track: Track;
+  merged: boolean;
+  closed: boolean;
+}
+
+/** Choose the closest pair of open ends between two paths (or the two ends of one path). */
+export function bestConnectEnds(track: Track, aPath: number, bPath: number): PathConnectEnds | null {
+  if (aPath === bPath) {
+    const segment = track.segments[aPath];
+    if (!segment || segment.length < 2 || isClosedSegment(segment)) return null;
+    return {
+      aPath,
+      aEnd: 'start',
+      bPath,
+      bEnd: 'end',
+      from: segment[0],
+      to: segment[segment.length - 1],
+      distanceMeters: distanceMeters(segment[0], segment[segment.length - 1]),
+    };
+  }
+  const A = track.segments[aPath];
+  const B = track.segments[bPath];
+  if (!A || !B || A.length < 2 || B.length < 2) return null;
+  if (isClosedSegment(A) || isClosedSegment(B)) return null;
+
+  const options: Array<{
+    aEnd: PathEndSide;
+    bEnd: PathEndSide;
+    from: TrackPoint;
+    to: TrackPoint;
+  }> = [
+    { aEnd: 'end', bEnd: 'start', from: A[A.length - 1], to: B[0] },
+    { aEnd: 'end', bEnd: 'end', from: A[A.length - 1], to: B[B.length - 1] },
+    { aEnd: 'start', bEnd: 'start', from: A[0], to: B[0] },
+    { aEnd: 'start', bEnd: 'end', from: A[0], to: B[B.length - 1] },
+  ];
+  let best: PathConnectEnds | null = null;
+  for (const option of options) {
+    const distance = distanceMeters(option.from, option.to);
+    if (!best || distance < best.distanceMeters) {
+      best = { aPath, bPath, ...option, distanceMeters: distance };
+    }
+  }
+  return best;
+}
+
+/** Merge two paths through a straight connector, optionally with interpolated points. */
+export function connectPathPair(
+  track: Track,
+  ends: Pick<PathConnectEnds, 'aPath' | 'aEnd' | 'bPath' | 'bEnd'>,
+  connector: TrackPoint[] = [],
+): PathConnectResult {
+  if (ends.aPath === ends.bPath) {
+    const segment = track.segments[ends.aPath];
+    if (!segment || segment.length < 2 || isClosedSegment(segment)) {
+      return { track, merged: false, closed: false };
+    }
+    const ordered =
+      ends.aEnd === 'start'
+        ? segment.map((point) => ({ ...point }))
+        : [...segment].reverse().map((point) => ({ ...point }));
+    const merged = [...ordered, ...connector.map((point) => ({ ...point }))];
+    const first = merged[0];
+    const last = merged[merged.length - 1];
+    if (distanceMeters(first, last) > PATH_POINT_TOLERANCE_METERS) {
+      merged.push({ ...first });
+    }
+    const next = cloneTrack(track);
+    next.segments[ends.aPath] = merged;
+    return { track: next, merged: true, closed: true };
+  }
+
+  const next = cloneTrack(track);
+  const A = next.segments[ends.aPath];
+  const B = next.segments[ends.bPath];
+  if (!A || !B || A.length < 2 || B.length < 2) return { track, merged: false, closed: false };
+  const orderedA = ends.aEnd === 'end' ? A : [...A].reverse();
+  const orderedB = ends.bEnd === 'start' ? B : [...B].reverse();
+  const connectorPoints = connector.map((point) => ({ ...point }));
+  const tail = connectorPoints.length > 0 ? connectorPoints[connectorPoints.length - 1] : orderedA[orderedA.length - 1];
+  const head = orderedB[0];
+  const dedupeHead =
+    connectorPoints.length === 0 &&
+    distanceMeters(tail, head) <= PATH_POINT_TOLERANCE_METERS;
+  const merged = [
+    ...orderedA.map((point) => ({ ...point })),
+    ...connectorPoints,
+    ...orderedB.slice(dedupeHead ? 1 : 0).map((point) => ({ ...point })),
+  ];
+  next.segments[ends.aPath] = merged;
+  dropPathData(next, ends.bPath);
+  return { track: next, merged: true, closed: isClosedSegment(merged) };
+}
+
 /** Paste a whole path and merge it with any path endpoints it touches; never insert straight lines. */
 export function mergePastedPath(track: Track, points: TrackPoint[], newColor?: string): PathMergeResult {
   const next = appendNewSegment(track, points, newColor);

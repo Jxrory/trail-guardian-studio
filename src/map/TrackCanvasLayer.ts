@@ -20,6 +20,8 @@ export interface CanvasState {
   box: BoxPreview | null;
   hoverVertex: VertexRef | null;
   insertPreview: { lat: number; lng: number } | null;
+  connectStart: { lat: number; lng: number } | null;
+  connectPreview: { from: { lat: number; lng: number }; to: { lat: number; lng: number }; warning: boolean } | null;
 }
 
 export type HitResult =
@@ -38,6 +40,8 @@ const EMPTY_STATE: CanvasState = {
   box: null,
   hoverVertex: null,
   insertPreview: null,
+  connectStart: null,
+  connectPreview: null,
 };
 
 function screenDistance(a: L.Point, b: L.Point): number {
@@ -216,6 +220,43 @@ export class TrackCanvasLayer extends L.Layer {
         context.stroke();
         context.restore();
       }
+    }
+
+    if (state.connectStart) {
+      const point = map.latLngToContainerPoint([state.connectStart.lat, state.connectStart.lng]);
+      context.save();
+      context.strokeStyle = '#34D399';
+      context.fillStyle = 'rgba(52,211,153,0.15)';
+      context.lineWidth = 2;
+      context.setLineDash([4, 3]);
+      context.beginPath();
+      context.arc(point.x, point.y, 10, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.restore();
+    }
+
+    if (state.connectPreview) {
+      const { from, to, warning } = state.connectPreview;
+      const a = map.latLngToContainerPoint([from.lat, from.lng]);
+      const b = map.latLngToContainerPoint([to.lat, to.lng]);
+      context.save();
+      context.strokeStyle = warning ? '#F59E0B' : '#34D399';
+      context.fillStyle = warning ? 'rgba(245,158,11,0.15)' : 'rgba(52,211,153,0.15)';
+      context.lineWidth = 2.5;
+      context.setLineDash([8, 5]);
+      context.beginPath();
+      context.moveTo(a.x, a.y);
+      context.lineTo(b.x, b.y);
+      context.stroke();
+      context.setLineDash([]);
+      for (const point of [a, b]) {
+        context.beginPath();
+        context.arc(point.x, point.y, 9, 0, Math.PI * 2);
+        context.fill();
+        context.stroke();
+      }
+      context.restore();
     }
 
     if (state.box) {
