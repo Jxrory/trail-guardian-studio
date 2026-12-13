@@ -3,7 +3,7 @@
 **Roadmap:** 发布门槛
 **Priority:** P1
 **Blocked by:** 01 ~ 13.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -36,4 +36,6 @@
 - 若 P1 延期，在 ROADMAP 第 12 节记录，不得静默跳过。
 
 ## Comments
+
+- 2026-12-13：v2.0 发布收口完成：151 个单测、54 个 Chromium e2e、Firefox 全量场景、构建通过；PRODUCT_SPEC 升到 v2.0，GLOSSARY 去规划标记，新增 ADR 0011–0014，CHANGELOG 增加 2.0.0，`VERSION`/`package.json` 对齐 2.0.0。
 

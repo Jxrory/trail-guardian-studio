@@ -207,7 +207,7 @@ _Avoid_: 放大模糊、PNG 模糊
 与 Android 端一致的 GPX 1.1 结构：`trk` / `trkseg` / `trkpt`、`wpt`、`ele`、ISO 8601 `time`、7 位小数经纬度、`creator="TrailGuardian"`。
 _Avoid_: GPX 格式、导出格式
 
-## v2 规划术语（尚未实现）
+## 行程编排与可靠性（v2）
 
 **图层组（Layer Group）**:
 **规划文档**中的单层图层文件夹，用于组织**轨迹图层**并批量控制显隐、锁定与透明度；不改变图层绘制顺序，不支持嵌套。
