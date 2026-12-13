@@ -264,6 +264,14 @@ function parseVersions(value: unknown): DocumentVersion[] | undefined {
   return versions;
 }
 
+export function parseVersionList(value: unknown): DocumentVersion[] | undefined {
+  return parseVersions(value);
+}
+
+export function parseSettingsValue(value: unknown): Partial<AppSettings> | undefined {
+  return parseSettings(value);
+}
+
 /** Parse a `.tgstudio` backup bundle (also tolerates a bare PlanDocument JSON). *//** Parse a `.tgstudio` backup (also tolerates a bare PlanDocument JSON). */
 export function parseDocumentBackupFile(text: string): DocumentBackupBundle {
   let payload: unknown;

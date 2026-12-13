@@ -3,7 +3,7 @@
 **Roadmap:** V2-G
 **Priority:** P1
 **Blocked by:** 09, 10, 11.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -46,4 +46,6 @@
 - Firefox：ZIP 导入导出。
 
 ## Comments
+
+- 2026-12-13：新增 `.tgbackup` ZIP（manifest/documents/versions/settings），默认含历史版本与设置；导出弹窗显示文档数、版本数与估算大小；导入先解析并展示逐文档冲突，可覆盖/副本/跳过或全部应用，设置需显式勾选；损坏文档隔离。历史版本导入会重建 version id 并重挂目标文档；覆盖且备份不含版本时清除旧版本。新增 4 个 domain 单测与 2 个 Playwright 用例；Chromium 52 例、Firefox 2 例、构建通过。
 

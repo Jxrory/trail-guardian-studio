@@ -126,3 +126,11 @@ export async function importVersions(
     await db.put('settings', latestAuto, `versionLatestAuto:${documentId}`);
   }
 }
+
+export async function replaceVersions(
+  documentId: string,
+  versions: DocumentVersion[],
+): Promise<void> {
+  await deleteVersionsForDocument(documentId);
+  if (versions.length > 0) await importVersions(documentId, versions);
+}

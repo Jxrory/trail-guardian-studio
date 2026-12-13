@@ -10,6 +10,8 @@ interface DocumentListProps {
   onImportNew: (files: File[]) => void;
   onImportBackup: (files: File[], options: { restoreSettings: boolean }) => void;
   onExportBackup: (doc: PlanDocument) => void;
+  onExportAllBackup: () => void;
+  onImportFullBackup: (file: File) => void;
   onOpenTrash: () => void;
   onOpen: (doc: PlanDocument) => void;
   onRename: (doc: PlanDocument, name: string) => void;
@@ -24,6 +26,8 @@ export function DocumentList({
   onImportNew,
   onImportBackup,
   onExportBackup,
+  onExportAllBackup,
+  onImportFullBackup,
   onOpenTrash,
   onOpen,
   onRename,
@@ -42,6 +46,14 @@ export function DocumentList({
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="export-all-backup"
+            onClick={onExportAllBackup}
+            className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+          >
+            导出全部备份
+          </button>
           <label className="flex items-center gap-1 text-[11px] text-slate-400">
             <input
               type="checkbox"
@@ -89,6 +101,21 @@ export function DocumentList({
               onChange={(event) => {
                 const files = Array.from(event.target.files ?? []);
                 if (files.length > 0) onImportBackup(files, { restoreSettings });
+                event.target.value = '';
+              }}
+            />
+          </label>
+          <label className="cursor-pointer rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800" title="导入 .tgbackup 全量备份">
+            导入全量备份
+            <input
+              id="full-backup-import-input"
+              data-testid="full-backup-import-input"
+              type="file"
+              accept=".tgbackup,application/zip"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) onImportFullBackup(file);
                 event.target.value = '';
               }}
             />

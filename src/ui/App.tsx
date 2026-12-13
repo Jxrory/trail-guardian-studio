@@ -6,7 +6,7 @@ import { downloadBlob } from '../io/download';
 import { newId } from '../lib/id';
 import { getLastDocumentId, listDocuments, loadDocument, saveDocument, setLastDocumentId } from '../persistence/documents';
 import { shouldCreateAutoVersion, type DocumentVersion } from '../persistence/versionPolicy';
-import { createVersion, importVersions, latestAutoVersionAt, listVersions } from '../persistence/versions';
+import { createVersion, deleteVersionsForDocument, importVersions, latestAutoVersionAt, listVersions, replaceVersions } from '../persistence/versions';
 import {
   emptyTrash,
   listTrash,
@@ -20,9 +20,19 @@ import {
 import { useEditorStore } from '../store/editorStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { APP_VERSION } from '../domain/constants';
+import { downloadBytes } from '../io/download';
+import {
+  buildFullBackupArchive,
+  fullBackupFileName,
+  parseFullBackupArchive,
+  type FullBackupPayload,
+  type ParsedFullBackup,
+} from '../io/fullBackup';
 import { DocumentList } from './DocumentList';
 import { TrashView } from './TrashView';
 import { BackupDialog } from './BackupDialog';
+import { FullBackupDialog } from './FullBackupDialog';
+import { FullBackupImportDialog, type BackupImportChoice } from './FullBackupImportDialog';
 import { Editor } from './Editor';
 
 export function App() {
@@ -38,6 +48,12 @@ export function App() {
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed' | 'idle'>('idle');
   const [backupMessage, setBackupMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [backupTarget, setBackupTarget] = useState<PlanDocument | null>(null);
+  const [fullBackup, setFullBackup] = useState<{
+    payload: FullBackupPayload;
+    versionCount: number;
+    estimateBytes: number;
+  } | null>(null);
+  const [fullBackupPreview, setFullBackupPreview] = useState<ParsedFullBackup | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const baselineRef = useRef<PlanDocument | null>(null);
@@ -117,6 +133,98 @@ export function App() {
       );
     } else if (imported > 0) {
       showBackupMessage('ok', `已导入 ${imported} 个文档备份`);
+    }
+  };
+
+  const openFullBackup = async () => {
+    const documents = await listDocuments();
+    if (documents.length === 0) {
+      showBackupMessage('error', '还没有可备份的文档');
+      return;
+    }
+    const versionsByDocument: Record<string, Awaited<ReturnType<typeof listVersions>>> = {};
+    let versionCount = 0;
+    for (const document of documents) {
+      const versions = await listVersions(document.id);
+      versionsByDocument[document.id] = versions;
+      versionCount += versions.length;
+    }
+    const settingsState = useSettingsStore.getState();
+    const payload: FullBackupPayload = {
+      documents,
+      versionsByDocument,
+      settings: {
+        satelliteEnabled: settingsState.satelliteEnabled,
+        labelsEnabled: settingsState.labelsEnabled,
+        contoursEnabled: settingsState.contoursEnabled,
+        contourOpacity: settingsState.contourOpacity,
+        view: settingsState.view,
+        pace: settingsState.pace,
+      },
+      appVersion: APP_VERSION,
+    };
+    const encoder = new TextEncoder();
+    const estimateBytes =
+      encoder.encode(JSON.stringify(documents)).length +
+      encoder.encode(JSON.stringify(versionsByDocument)).length;
+    setFullBackup({ payload, versionCount, estimateBytes });
+  };
+
+  const exportFullBackup = (options: { versions: boolean; settings: boolean }) => {
+    if (!fullBackup) return;
+    const payload: FullBackupPayload = {
+      ...fullBackup.payload,
+      versionsByDocument: options.versions ? fullBackup.payload.versionsByDocument : {},
+      settings: options.settings ? fullBackup.payload.settings : undefined,
+    };
+    const bytes = buildFullBackupArchive(payload);
+    downloadBytes(fullBackupFileName(), bytes);
+    setFullBackup(null);
+  };
+
+  const importFullBackup = async (file: File) => {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const preview = parseFullBackupArchive(bytes);
+      setFullBackupPreview(preview);
+    } catch (error) {
+      showBackupMessage('error', `${file.name}：${error instanceof Error ? error.message : '无法读取备份'}`);
+    }
+  };
+
+  const applyFullBackup = async (choices: BackupImportChoice[], restoreSettings: boolean) => {
+    if (!fullBackupPreview) return;
+    let imported = 0;
+    try {
+      for (const [index, entry] of fullBackupPreview.documents.entries()) {
+        const choice = choices[index];
+        if (choice === 'skip') continue;
+        let target = entry.document;
+        if (choice === 'copy') {
+          target = {
+            ...target,
+            id: newId('doc'),
+            name: `${target.name}（导入）`,
+            updatedAt: Date.now(),
+          };
+        }
+        await saveDocument(target);
+        if (entry.versions && entry.versions.length > 0) {
+          if (choice === 'overwrite') await replaceVersions(target.id, entry.versions);
+          else await importVersions(target.id, entry.versions);
+        } else if (choice === 'overwrite') {
+          await deleteVersionsForDocument(target.id);
+        }
+        imported += 1;
+      }
+      if (restoreSettings && fullBackupPreview.settings) {
+        updateSettings(fullBackupPreview.settings);
+      }
+      setFullBackupPreview(null);
+      await refresh();
+      showBackupMessage('ok', `已导入 ${imported} 个文档${fullBackupPreview.warnings.length > 0 ? `；${fullBackupPreview.warnings.length} 个文件损坏已跳过` : ''}`);
+    } catch (error) {
+      showBackupMessage('error', `导入失败：${error instanceof Error ? error.message : '未知错误'}`);
     }
   };
 
@@ -349,6 +457,8 @@ export function App() {
       onImportNew={(files) => void createAndImport(files)}
       onImportBackup={(files, options) => void importBackups(files, options.restoreSettings)}
       onExportBackup={(target) => setBackupTarget(target)}
+      onExportAllBackup={() => void openFullBackup()}
+      onImportFullBackup={(file) => void importFullBackup(file)}
       onOpenTrash={() => {
         setView('trash');
         void refreshTrash();
@@ -376,6 +486,23 @@ export function App() {
           doc={backupTarget}
           onClose={() => setBackupTarget(null)}
           onExport={(options) => void exportBackup(backupTarget, options)}
+        />
+      ) : null}
+      {fullBackup ? (
+        <FullBackupDialog
+          documents={fullBackup.payload.documents}
+          versionCount={fullBackup.versionCount}
+          estimateBytes={fullBackup.estimateBytes}
+          onClose={() => setFullBackup(null)}
+          onExport={exportFullBackup}
+        />
+      ) : null}
+      {fullBackupPreview ? (
+        <FullBackupImportDialog
+          preview={fullBackupPreview}
+          existingIds={documents.map((document) => document.id)}
+          onClose={() => setFullBackupPreview(null)}
+          onConfirm={(choices, restoreSettings) => void applyFullBackup(choices, restoreSettings)}
         />
       ) : null}
     </>
