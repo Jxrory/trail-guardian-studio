@@ -1,5 +1,7 @@
 import { DEFAULT_VIEW, LAYER_COLORS, POI_TYPES } from '../domain/constants';
 import { normalizeDocument, sanitizeFileName } from '../domain/document';
+import type { AppSettings } from '../domain/types';
+import type { DocumentVersion, VersionKind } from '../persistence/versionPolicy';
 import type {
   Correction,
   ItineraryLeg,
@@ -16,7 +18,15 @@ import type {
 import { newId } from '../lib/id';
 
 export const BACKUP_FORMAT = 'trail-guardian-studio-document';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+
+export interface DocumentBackupBundle {
+  document: PlanDocument;
+  versions?: DocumentVersion[];
+  settings?: Partial<AppSettings>;
+  appVersion?: string;
+  exportedAt?: number;
+}
 
 export class DocumentBackupError extends Error {
   constructor(message: string) {
@@ -205,8 +215,57 @@ function parseDocument(value: unknown): PlanDocument {
   };
 }
 
-/** Parse a `.tgstudio` backup (also tolerates a bare PlanDocument JSON). */
-export function parseDocumentBackup(text: string): PlanDocument {
+function parseSettings(value: unknown): Partial<AppSettings> | undefined {
+  if (!isRecord(value)) return undefined;
+  const settings: Partial<AppSettings> = {};
+  if (typeof value.satelliteEnabled === 'boolean') settings.satelliteEnabled = value.satelliteEnabled;
+  if (typeof value.labelsEnabled === 'boolean') settings.labelsEnabled = value.labelsEnabled;
+  if (typeof value.contoursEnabled === 'boolean') settings.contoursEnabled = value.contoursEnabled;
+  const opacity = optionalNumber(value.contourOpacity);
+  if (opacity !== null) settings.contourOpacity = Math.min(1, Math.max(0.1, opacity));
+  if (isRecord(value.view)) {
+    const lat = optionalNumber(value.view.lat);
+    const lng = optionalNumber(value.view.lng);
+    const zoom = optionalNumber(value.view.zoom);
+    if (lat !== null && lng !== null && zoom !== null) settings.view = { lat, lng, zoom };
+  }
+  if (isRecord(value.pace)) {
+    const speed = optionalNumber(value.pace.speedKmh);
+    const ascent = optionalNumber(value.pace.ascentMetersPerHour);
+    const rest = optionalNumber(value.pace.breakMinutes);
+    if (speed !== null && ascent !== null && rest !== null) {
+      settings.pace = { speedKmh: speed, ascentMetersPerHour: ascent, breakMinutes: rest };
+    }
+  }
+  return Object.keys(settings).length > 0 ? settings : undefined;
+}
+
+function parseVersions(value: unknown): DocumentVersion[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const kinds: VersionKind[] = ['auto', 'manual', 'safety'];
+  const versions = value.map((item, index) => {
+    if (!isRecord(item)) throw new DocumentBackupError(`第 ${index + 1} 个历史版本格式无效`);
+    if (typeof item.document !== 'object' || item.document === null) {
+      throw new DocumentBackupError(`第 ${index + 1} 个历史版本缺少文档快照`);
+    }
+    if (typeof item.id !== 'string' || !item.id) {
+      throw new DocumentBackupError(`第 ${index + 1} 个历史版本缺少 id`);
+    }
+    const kind = kinds.includes(item.kind as VersionKind) ? (item.kind as VersionKind) : 'auto';
+    return {
+      id: item.id,
+      documentId: typeof item.documentId === 'string' ? item.documentId : '',
+      kind,
+      label: typeof item.label === 'string' ? item.label : '',
+      createdAt: optionalNumber(item.createdAt) ?? Date.now(),
+      document: parseDocument(item.document),
+    };
+  });
+  return versions;
+}
+
+/** Parse a `.tgstudio` backup bundle (also tolerates a bare PlanDocument JSON). *//** Parse a `.tgstudio` backup (also tolerates a bare PlanDocument JSON). */
+export function parseDocumentBackupFile(text: string): DocumentBackupBundle {
   let payload: unknown;
   try {
     payload = JSON.parse(text);
@@ -223,18 +282,36 @@ export function parseDocumentBackup(text: string): PlanDocument {
     if (version > BACKUP_VERSION) {
       throw new DocumentBackupError(`备份版本 ${version} 高于当前支持的 ${BACKUP_VERSION}，请升级后再导入`);
     }
-    return normalizeDocument(parseDocument(payload.document));
+    return {
+      document: normalizeDocument(parseDocument(payload.document)),
+      versions: parseVersions(payload.versions),
+      settings: parseSettings(payload.settings),
+      appVersion: typeof payload.appVersion === 'string' ? payload.appVersion : undefined,
+      exportedAt: optionalNumber(payload.exportedAt) ?? undefined,
+    };
   }
-  return normalizeDocument(parseDocument(payload));
+  return { document: normalizeDocument(parseDocument(payload)) };
 }
 
-export function serializeDocumentBackup(doc: PlanDocument, exportedAt = Date.now()): string {
+/** Backward-compatible helper that only returns the document part. */
+export function parseDocumentBackup(text: string): PlanDocument {
+  return parseDocumentBackupFile(text).document;
+}
+
+export function serializeDocumentBackup(
+  doc: PlanDocument,
+  exportedAt = Date.now(),
+  extras: { versions?: DocumentVersion[]; settings?: Partial<AppSettings>; appVersion?: string } = {},
+): string {
   return JSON.stringify(
     {
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
       exportedAt,
+      ...(extras.appVersion ? { appVersion: extras.appVersion } : {}),
       document: doc,
+      ...(extras.versions && extras.versions.length > 0 ? { versions: extras.versions } : {}),
+      ...(extras.settings ? { settings: extras.settings } : {}),
     },
     null,
     2,

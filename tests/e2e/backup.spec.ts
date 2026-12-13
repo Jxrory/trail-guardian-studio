@@ -33,8 +33,10 @@ test('exports a whole document and restores it from the backup file', async ({ p
   const card = page.locator('[data-testid="document-未命名文档"]');
   await expect(card).toContainText('9 点');
   await card.hover();
-  const downloadPromise = page.waitForEvent('download');
   await card.getByRole('button', { name: '导出备份' }).click();
+  await expect(page.getByTestId('backup-dialog')).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('backup-confirm').click();
   const download = await downloadPromise;
   const filePath = await download.path();
   if (!filePath) throw new Error('download missing');
@@ -45,7 +47,7 @@ test('exports a whole document and restores it from the backup file', async ({ p
     document: { name: string; layers: Array<{ locked: boolean; pois: unknown[]; track: { segments: unknown[][] } }> };
   };
   expect(payload.format).toBe('trail-guardian-studio-document');
-  expect(payload.version).toBe(1);
+  expect(payload.version).toBe(2);
   expect(download.suggestedFilename()).toMatch(/\.tgstudio$/);
   expect(payload.document.layers[0].locked).toBe(true);
   expect(payload.document.layers[0].pois).toHaveLength(2);
@@ -72,8 +74,10 @@ test('re-importing an existing backup keeps both documents', async ({ page }) =>
   await importReferenceDoc(page);
   const card = page.locator('[data-testid="document-未命名文档"]');
   await card.hover();
-  const downloadPromise = page.waitForEvent('download');
   await card.getByRole('button', { name: '导出备份' }).click();
+  await expect(page.getByTestId('backup-dialog')).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('backup-confirm').click();
   const download = await downloadPromise;
   const filePath = await download.path();
   if (!filePath) throw new Error('download missing');
@@ -82,6 +86,50 @@ test('re-importing an existing backup keeps both documents', async ({ page }) =>
   await expect(page.getByTestId('backup-message')).toContainText('已导入 1 个文档备份');
   await expect(page.locator('[data-testid^="document-"]')).toHaveCount(2);
   await expect(page.locator('[data-testid="document-未命名文档（导入）"]')).toContainText('9 点');
+});
+
+test('optionally includes versions and settings in a single-document backup', async ({ page }) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await importReferenceDoc(page);
+
+  const card = page.locator('[data-testid="document-未命名文档"]');
+  await card.click();
+  await page.getByTestId('editor-history').click();
+  await page.getByTestId('version-note').fill('包含版本测试');
+  await page.getByTestId('version-save').click();
+  await expect(page.getByTestId('version-item').filter({ hasText: '包含版本测试' })).toBeVisible();
+  await page.getByLabel('关闭历史版本').click();
+  await page.getByRole('button', { name: '← 文档列表' }).click();
+
+  await card.hover();
+  await card.getByRole('button', { name: '导出备份' }).click();
+  await page.getByTestId('backup-include-versions').check();
+  await page.getByTestId('backup-include-settings').check();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('backup-confirm').click();
+  const download = await downloadPromise;
+  const filePath = await download.path();
+  if (!filePath) throw new Error('download missing');
+  const payload = JSON.parse(await fs.readFile(filePath, 'utf8')) as {
+    version: number;
+    versions: unknown[];
+    settings: { satelliteEnabled: boolean };
+  };
+  expect(payload.version).toBe(2);
+  expect(payload.versions.length).toBeGreaterThan(0);
+  expect(payload.settings).toBeTruthy();
+
+  await card.getByRole('button', { name: '删除' }).click();
+  await page.getByTestId('open-trash').click();
+  await page.getByTestId('trash-delete').click();
+  await page.getByRole('button', { name: '← 文档列表' }).click();
+  await page.getByTestId('import-settings').check();
+  await page.setInputFiles('#backup-import-input', filePath);
+  await expect(page.locator('[data-testid^="document-"]')).toHaveCount(1);
+  const restored = page.locator('[data-testid="document-未命名文档"]');
+  await restored.click();
+  await page.getByTestId('editor-history').click();
+  await expect(page.getByTestId('version-item').filter({ hasText: '包含版本测试' })).toBeVisible();
 });
 
 test('shows an error instead of importing an invalid backup', async ({ page, }, testInfo) => {

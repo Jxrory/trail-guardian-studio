@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { addLayer, createDocument, createLayer } from '../../src/domain/document';
-import { backupFileName, BACKUP_FORMAT, parseDocumentBackup, serializeDocumentBackup } from '../../src/io/documentBackup';
+import { backupFileName, BACKUP_FORMAT, parseDocumentBackup, parseDocumentBackupFile, serializeDocumentBackup } from '../../src/io/documentBackup';
 import type { PlanDocument, Poi, Track, TrackLayer } from '../../src/domain/types';
+import type { DocumentVersion } from '../../src/persistence/versionPolicy';
 
 const point = (lat: number, lng: number, ele: number | null = null, time: number | null = null) => ({
   lat,
@@ -92,10 +93,56 @@ describe('document backup', () => {
     );
     expect(() =>
       parseDocumentBackup(
-        JSON.stringify({ format: BACKUP_FORMAT, version: 2, document: makeDoc() }),
+        JSON.stringify({ format: BACKUP_FORMAT, version: 3, document: makeDoc() }),
       ),
     ).toThrow(/高于当前支持/);
     expect(() => parseDocumentBackup(JSON.stringify({ format: BACKUP_FORMAT, version: 0 }))).toThrow(/版本号/);
+  });
+
+  it('accepts v1 files and parses optional versions and settings', () => {
+    const doc = makeDoc();
+    const v1 = parseDocumentBackup(
+      JSON.stringify({ format: BACKUP_FORMAT, version: 1, document: doc }),
+    );
+    expect(v1.name).toBe('测试计划');
+
+    const version: DocumentVersion = {
+      id: 'ver-1',
+      documentId: doc.id,
+      kind: 'manual',
+      label: '手动版本',
+      createdAt: 1000,
+      document: doc,
+    };
+    const bundle = parseDocumentBackupFile(
+      serializeDocumentBackup(doc, 999, {
+        versions: [version],
+        settings: {
+          satelliteEnabled: false,
+          labelsEnabled: true,
+          contoursEnabled: true,
+          contourOpacity: 0.5,
+          view: { lat: 30, lng: 120, zoom: 12 },
+          pace: { speedKmh: 3, ascentMetersPerHour: 300, breakMinutes: 10 },
+        },
+        appVersion: '2.0.0',
+      }),
+    );
+    expect(bundle.document.name).toBe('测试计划');
+    expect(bundle.versions).toHaveLength(1);
+    expect(bundle.versions?.[0].document.layers).toHaveLength(1);
+    expect(bundle.settings?.pace).toEqual({ speedKmh: 3, ascentMetersPerHour: 300, breakMinutes: 10 });
+    expect(bundle.appVersion).toBe('2.0.0');
+  });
+
+  it('rejects malformed version records', () => {
+    const payload = JSON.stringify({
+      format: BACKUP_FORMAT,
+      version: 2,
+      document: makeDoc(),
+      versions: [{ id: 'ver-1', documentId: 'doc-1', kind: 'manual', createdAt: 1 }],
+    });
+    expect(() => parseDocumentBackupFile(payload)).toThrow(/文档快照/);
   });
 
   it('rejects corrupt coordinates and missing layers', () => {

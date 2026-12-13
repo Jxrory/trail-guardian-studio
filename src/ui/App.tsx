@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PlanDocument } from '../domain/types';
 import { createDocument, duplicateDocument, normalizeDocument } from '../domain/document';
-import { backupFileName, parseDocumentBackup, serializeDocumentBackup } from '../io/documentBackup';
+import { backupFileName, parseDocumentBackupFile, serializeDocumentBackup } from '../io/documentBackup';
 import { downloadBlob } from '../io/download';
 import { newId } from '../lib/id';
 import { getLastDocumentId, listDocuments, loadDocument, saveDocument, setLastDocumentId } from '../persistence/documents';
 import { shouldCreateAutoVersion, type DocumentVersion } from '../persistence/versionPolicy';
-import { createVersion, latestAutoVersionAt } from '../persistence/versions';
+import { createVersion, importVersions, latestAutoVersionAt, listVersions } from '../persistence/versions';
 import {
   emptyTrash,
   listTrash,
@@ -19,12 +19,15 @@ import {
 } from '../persistence/trash';
 import { useEditorStore } from '../store/editorStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { APP_VERSION } from '../domain/constants';
 import { DocumentList } from './DocumentList';
 import { TrashView } from './TrashView';
+import { BackupDialog } from './BackupDialog';
 import { Editor } from './Editor';
 
 export function App() {
   const { hydrate } = useSettingsStore();
+  const updateSettings = useSettingsStore((state) => state.update);
   const doc = useEditorStore((state) => state.doc);
   const openDocument = useEditorStore((state) => state.openDocument);
   const closeDocument = useEditorStore((state) => state.closeDocument);
@@ -34,6 +37,7 @@ export function App() {
   const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed' | 'idle'>('idle');
   const [backupMessage, setBackupMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [backupTarget, setBackupTarget] = useState<PlanDocument | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const baselineRef = useRef<PlanDocument | null>(null);
@@ -48,30 +52,63 @@ export function App() {
     messageTimer.current = setTimeout(() => setBackupMessage(null), 6000);
   };
 
-  const exportBackup = (target: PlanDocument) => {
+  const exportBackup = async (
+    target: PlanDocument,
+    options: { versions: boolean; settings: boolean },
+  ) => {
+    const versions = options.versions ? await listVersions(target.id) : undefined;
+    const settingsState = useSettingsStore.getState();
+    const settings = options.settings
+      ? {
+          satelliteEnabled: settingsState.satelliteEnabled,
+          labelsEnabled: settingsState.labelsEnabled,
+          contoursEnabled: settingsState.contoursEnabled,
+          contourOpacity: settingsState.contourOpacity,
+          view: settingsState.view,
+          pace: settingsState.pace,
+        }
+      : undefined;
     downloadBlob(
-      new Blob([serializeDocumentBackup(target)], { type: 'application/json;charset=utf-8' }),
+      new Blob([
+        serializeDocumentBackup(target, Date.now(), {
+          versions,
+          settings,
+          appVersion: APP_VERSION,
+        }),
+      ], { type: 'application/json;charset=utf-8' }),
       backupFileName(target),
     );
+    setBackupTarget(null);
   };
 
-  const importBackups = async (files: File[]) => {
+  const importBackups = async (files: File[], restoreSettings = false) => {
     const knownIds = new Set(documents.map((item) => item.id));
     const failures: string[] = [];
     let imported = 0;
+    let settingsPatch: Partial<ReturnType<typeof useSettingsStore.getState>> | null = null;
     for (const file of files) {
       try {
-        const parsed = parseDocumentBackup(await file.text());
-        const target = knownIds.has(parsed.id)
-          ? { ...parsed, id: newId('doc'), name: `${parsed.name}（导入）`, updatedAt: Date.now() }
-          : parsed;
+        const bundle = parseDocumentBackupFile(await file.text());
+        const target = knownIds.has(bundle.document.id)
+          ? {
+              ...bundle.document,
+              id: newId('doc'),
+              name: `${bundle.document.name}（导入）`,
+              updatedAt: Date.now(),
+            }
+          : bundle.document;
         await saveDocument(target);
+        if (bundle.versions && bundle.versions.length > 0) {
+          await importVersions(target.id, bundle.versions);
+        }
+        if (restoreSettings && bundle.settings) settingsPatch = bundle.settings;
         knownIds.add(target.id);
         imported += 1;
       } catch (error) {
         failures.push(`${file.name}：${error instanceof Error ? error.message : '读取失败'}`);
       }
     }
+    if (settingsPatch) updateSettings(settingsPatch);
     await refresh();
     if (failures.length > 0) {
       showBackupMessage(
@@ -301,15 +338,17 @@ export function App() {
       onBack={() => void backToList()}
       onSaveNow={() => void saveNow()}
       onRestoreVersion={restoreVersion}
+      onBackup={() => setBackupTarget(doc)}
     />
   ) : (
-    <DocumentList
-      documents={documents}
+    <>
+      <DocumentList
+        documents={documents}
       backupMessage={backupMessage}
       onCreate={() => void create()}
       onImportNew={(files) => void createAndImport(files)}
-      onImportBackup={(files) => void importBackups(files)}
-      onExportBackup={exportBackup}
+      onImportBackup={(files, options) => void importBackups(files, options.restoreSettings)}
+      onExportBackup={(target) => setBackupTarget(target)}
       onOpenTrash={() => {
         setView('trash');
         void refreshTrash();
@@ -322,15 +361,23 @@ export function App() {
       onDuplicate={(target) => {
         void saveDocument(duplicateDocument(target)).then(refresh);
       }}
-      onDelete={(target) => {
-        void (async () => {
-          await trashDocument(target);
-          const lastId = await getLastDocumentId();
-          if (lastId === target.id) await setLastDocumentId(null);
-          await refresh();
-          await refreshTrash();
-        })();
-      }}
-    />
+        onDelete={(target) => {
+          void (async () => {
+            await trashDocument(target);
+            const lastId = await getLastDocumentId();
+            if (lastId === target.id) await setLastDocumentId(null);
+            await refresh();
+            await refreshTrash();
+          })();
+        }}
+      />
+      {backupTarget ? (
+        <BackupDialog
+          doc={backupTarget}
+          onClose={() => setBackupTarget(null)}
+          onExport={(options) => void exportBackup(backupTarget, options)}
+        />
+      ) : null}
+    </>
   );
 }

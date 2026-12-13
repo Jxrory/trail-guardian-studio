@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { PlanDocument } from '../domain/types';
 import { totalPoints } from '../domain/document';
 import { formatDateTime } from '../lib/format';
@@ -7,7 +8,7 @@ interface DocumentListProps {
   backupMessage: { tone: 'ok' | 'error'; text: string } | null;
   onCreate: () => void;
   onImportNew: (files: File[]) => void;
-  onImportBackup: (files: File[]) => void;
+  onImportBackup: (files: File[], options: { restoreSettings: boolean }) => void;
   onExportBackup: (doc: PlanDocument) => void;
   onOpenTrash: () => void;
   onOpen: (doc: PlanDocument) => void;
@@ -29,6 +30,7 @@ export function DocumentList({
   onDuplicate,
   onDelete,
 }: DocumentListProps) {
+  const [restoreSettings, setRestoreSettings] = useState(false);
   return (
     <div className="flex h-full min-h-0 flex-col bg-slate-950 text-slate-100">
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-800 bg-slate-900/80 px-6">
@@ -40,6 +42,16 @@ export function DocumentList({
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <label className="flex items-center gap-1 text-[11px] text-slate-400">
+            <input
+              type="checkbox"
+              data-testid="import-settings"
+              checked={restoreSettings}
+              onChange={(event) => setRestoreSettings(event.target.checked)}
+              className="h-3 w-3 accent-emerald-500"
+            />
+            恢复设置
+          </label>
           <button
             type="button"
             data-testid="open-trash"
@@ -76,7 +88,7 @@ export function DocumentList({
               className="hidden"
               onChange={(event) => {
                 const files = Array.from(event.target.files ?? []);
-                if (files.length > 0) onImportBackup(files);
+                if (files.length > 0) onImportBackup(files, { restoreSettings });
                 event.target.value = '';
               }}
             />

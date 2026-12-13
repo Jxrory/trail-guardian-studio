@@ -199,6 +199,15 @@ export interface PaceSettings {
   breakMinutes: number;
 }
 
+export interface AppSettings {
+  satelliteEnabled: boolean;
+  labelsEnabled: boolean;
+  contoursEnabled: boolean;
+  contourOpacity: number;
+  view: { lat: number; lng: number; zoom: number };
+  pace: PaceSettings;
+}
+
 export interface TimeEstimate {
   movingMinutes: number;
   totalMinutes: number;

@@ -1,15 +1,8 @@
 import { create } from 'zustand';
-import type { PaceSettings } from '../domain/types';
+import type { AppSettings } from '../domain/types';
 import { getDb } from '../persistence/db';
 
-export interface MapSettings {
-  satelliteEnabled: boolean;
-  labelsEnabled: boolean;
-  contoursEnabled: boolean;
-  contourOpacity: number;
-  view: { lat: number; lng: number; zoom: number };
-  pace: PaceSettings;
-}
+export type MapSettings = AppSettings;
 
 const DEFAULT_SETTINGS: MapSettings = {
   satelliteEnabled: true,

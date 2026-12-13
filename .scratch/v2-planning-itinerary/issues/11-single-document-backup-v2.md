@@ -3,7 +3,7 @@
 **Roadmap:** V2-G
 **Priority:** P1
 **Blocked by:** 01, 02, 03, 04, 05.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -42,4 +42,6 @@
 - Firefox：文件导入导出。
 
 ## Comments
+
+- 2026-12-13：`.tgstudio` 升到格式 v2，支持可选历史版本与地图/配速设置；继续兼容 v1 文件；导出增加备份选项弹窗；导入冲突副本会重建文档 id 并同步重挂历史版本，设置仅在用户勾选“恢复设置”时覆盖。新增 2 个 domain 单测、1 个 Playwright 用例；Chromium 全量、Firefox 4 例、构建通过。
 

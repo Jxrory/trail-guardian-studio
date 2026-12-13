@@ -101,3 +101,28 @@ export async function remapVersions(oldDocumentId: string, newDocumentId: string
   await tx.done;
   await db.delete('settings', `versionLatestAuto:${oldDocumentId}`);
 }
+
+export async function importVersions(
+  documentId: string,
+  versions: DocumentVersion[],
+): Promise<void> {
+  const db = await getDb();
+  let latestAuto: number | null = null;
+  const tx = db.transaction('versions', 'readwrite');
+  for (const version of versions) {
+    const next: DocumentVersion = {
+      ...version,
+      id: newId('ver'),
+      documentId,
+      document: { ...version.document, id: documentId },
+    };
+    if (next.kind !== 'manual') {
+      latestAuto = Math.max(latestAuto ?? 0, next.createdAt);
+    }
+    await tx.store.put(next);
+  }
+  await tx.done;
+  if (latestAuto !== null) {
+    await db.put('settings', latestAuto, `versionLatestAuto:${documentId}`);
+  }
+}

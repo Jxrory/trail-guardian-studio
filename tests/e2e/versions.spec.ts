@@ -78,7 +78,7 @@ test('auto snapshot keeps the pre-edit state and can be exported alone', async (
     document: { name: string; layers: unknown[] };
   };
   expect(payload.format).toBe('trail-guardian-studio-document');
-  expect(payload.version).toBe(1);
+  expect(payload.version).toBe(2);
   expect(payload.document.name).toBe('未命名文档');
   expect(payload.document.layers).toHaveLength(1);
 });
