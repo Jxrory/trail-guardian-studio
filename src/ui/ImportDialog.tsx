@@ -86,7 +86,10 @@ function estimateLayerCount(file: ImportedFile, options: ImportOptions): number 
   if (file.tracks.length === 0) {
     return options.includeWaypoints && file.waypoints.length > 0 ? 1 : 0;
   }
-  return options.splitPerTrk ? file.tracks.length : 1;
+  if (!options.splitPerTrk) return 1;
+  const trkCount = file.tracks.filter((track) => track.kind !== 'rte').length;
+  const routeCount = file.tracks.some((track) => track.kind === 'rte') ? 1 : 0;
+  return trkCount + routeCount;
 }
 
 function timeRangeLabel(times: number[]): string {

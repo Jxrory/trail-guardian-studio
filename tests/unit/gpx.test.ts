@@ -152,7 +152,7 @@ describe('parseTrackFile / GPX', () => {
     expect(result.waypoints[0]).toMatchObject({ ele: null, time: null });
   });
 
-  it('ignores rte/rtept and reports a warning', () => {
+  it('imports rte/rtept as route tracks alongside trk', () => {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
       <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
         <rte>
@@ -166,9 +166,11 @@ describe('parseTrackFile / GPX', () => {
 
     const result = parseTrackFile('route.gpx', xml);
 
-    expect(result.warnings.some((warning) => warning.toLowerCase().includes('rte'))).toBe(true);
-    expect(result.tracks[0].segments[0]).toHaveLength(1);
-    expect(result.tracks[0].segments[0][0]).toMatchObject({ lat: 30.2, lng: 120.2 });
+    expect(result.tracks).toHaveLength(2);
+    expect(result.tracks.map((track) => track.kind)).toEqual(['trk', 'rte']);
+    expect(result.tracks[1].name).toBe('旧路线');
+    expect(result.tracks[1].segments[0][0]).toMatchObject({ lat: 30.1, lng: 120.1 });
+    expect(result.warnings.join('')).not.toContain('已忽略');
   });
 });
 

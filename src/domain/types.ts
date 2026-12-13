@@ -129,6 +129,8 @@ export interface TrackClipboard {
 export interface ImportedTrack {
   name: string;
   segments: TrackSegment[];
+  /** Source element: trk, rte or KML line. */
+  kind?: 'trk' | 'rte' | 'kml';
 }
 
 export interface PoiDraft {
@@ -161,6 +163,7 @@ export interface ExportOptions {
   includeWaypoints: boolean;
   includeElevation: boolean;
   includeTime: boolean;
+  includeRoutes?: boolean;
   fileName: string;
 }
 

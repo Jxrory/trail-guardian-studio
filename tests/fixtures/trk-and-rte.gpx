@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="unit-test" xmlns="http://www.topografix.com/GPX/1/1">
+  <wpt lat="30.1200000" lon="120.1200000"><name>补水点</name><type>water</type></wpt>
+  <trk><name>实际轨迹</name><trkseg>
+    <trkpt lat="30.1000000" lon="120.1000000"><ele>100</ele></trkpt>
+    <trkpt lat="30.1050000" lon="120.1050000"><ele>110</ele></trkpt>
+  </trkseg></trk>
+  <rte><name>计划路线</name>
+    <rtept lat="30.1000000" lon="120.1000000"><ele>100</ele></rtept>
+    <rtept lat="30.1300000" lon="120.1300000"><ele>150</ele></rtept>
+  </rte>
+</gpx>

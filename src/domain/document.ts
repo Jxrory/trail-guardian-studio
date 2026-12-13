@@ -690,11 +690,32 @@ export function layersFromImportedFile(
   }
 
   if (options.splitPerTrk) {
-    file.tracks.forEach((track, index) => {
+    const trkTracks = file.tracks.filter((track) => track.kind !== 'rte');
+    const routeTracks = file.tracks.filter((track) => track.kind === 'rte');
+    let poisAssigned = false;
+    trkTracks.forEach((track, index) => {
       const name = track.name.trim() || `${baseName} ${index + 1}`;
-      layers.push(makeLayer(name, track.segments, index === 0 ? poisFromFile() : [], index));
+      layers.push(
+        makeLayer(name, track.segments, poisAssigned ? [] : poisFromFile(), index),
+      );
+      poisAssigned = true;
     });
-    if (file.waypoints.length > 0 && options.includeWaypoints) {
+    if (routeTracks.length > 0) {
+      const name =
+        routeTracks.length === 1 && routeTracks[0].name.trim()
+          ? routeTracks[0].name.trim()
+          : `${baseName} 路线`;
+      layers.push(
+        makeLayer(
+          name,
+          routeTracks.flatMap((track) => track.segments),
+          poisAssigned ? [] : poisFromFile(),
+          layers.length,
+        ),
+      );
+      poisAssigned = true;
+    }
+    if (file.waypoints.length > 0 && options.includeWaypoints && layers.length > 1) {
       warnings.push('标注点已归入第一个拆分图层');
     }
   } else {

@@ -85,6 +85,7 @@ export function planExport(
         includeWaypoints: options.includeWaypoints,
         includeElevation: options.includeElevation,
         includeTime: options.includeTime,
+        includeRoutes: options.includeRoutes,
       });
       const exported = countExportedPoints(content);
       if (built.pointCount > exported) {
@@ -122,6 +123,7 @@ export function planExport(
     includeWaypoints: options.includeWaypoints,
     includeElevation: options.includeElevation,
     includeTime: options.includeTime,
+    includeRoutes: options.includeRoutes,
   });
 
   const exported = countExportedPoints(content);
@@ -251,6 +253,7 @@ function serializeSelection(
       includeWaypoints: options.includeWaypoints,
       includeElevation: options.includeElevation,
       includeTime: options.includeTime,
+      includeRoutes: options.includeRoutes,
     }),
   };
 }
@@ -309,6 +312,7 @@ export function planPathExport(
         includeWaypoints: options.includeWaypoints,
         includeElevation: options.includeElevation,
         includeTime: options.includeTime,
+        includeRoutes: options.includeRoutes,
       }),
     };
     const exported = countExportedPoints(file.content);

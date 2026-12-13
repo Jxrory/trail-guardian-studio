@@ -67,6 +67,7 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
   const [includeWaypoints, setIncludeWaypoints] = useState(true);
   const [includeElevation, setIncludeElevation] = useState(true);
   const [includeTime, setIncludeTime] = useState(true);
+  const [includeRoutes, setIncludeRoutes] = useState(false);
 
   const selections = useMemo<PathSelection[]>(
     () =>
@@ -97,9 +98,10 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
       includeWaypoints,
       includeElevation,
       includeTime,
+      includeRoutes,
       fileName: doc.name,
     }),
-    [includeWaypoints, includeElevation, includeTime, doc.name],
+    [includeWaypoints, includeElevation, includeTime, includeRoutes, doc.name],
   );
 
   const pathWarnings = useMemo(() => {
@@ -318,6 +320,7 @@ export function ExportDialog({ doc, initialLayerIds, onClose }: ExportDialogProp
           <Option checked={includeWaypoints} onChange={setIncludeWaypoints} label="包含标注点（wpt，每个图层只写一次）" />
           <Option checked={includeElevation} onChange={setIncludeElevation} label="包含海拔（ele）" />
           <Option checked={includeTime} onChange={setIncludeTime} label="包含时间（time）" />
+          <Option checked={includeRoutes} onChange={setIncludeRoutes} label="同时写入路线点（rte/rtept）" testId="export-include-routes" />
         </div>
 
         <label className="mb-1 block text-xs text-slate-400">
@@ -429,14 +432,22 @@ function Option({
   checked,
   onChange,
   label,
+  testId,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
+  testId?: string;
 }) {
   return (
     <label className="flex cursor-pointer items-center gap-2">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="accent-emerald-500" />
+      <input
+        type="checkbox"
+        data-testid={testId}
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="accent-emerald-500"
+      />
       <span>{label}</span>
     </label>
   );

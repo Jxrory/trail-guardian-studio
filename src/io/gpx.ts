@@ -13,6 +13,7 @@ export interface GpxExportInput {
   includeWaypoints: boolean;
   includeElevation: boolean;
   includeTime: boolean;
+  includeRoutes?: boolean;
 }
 
 const DEFAULT_POI_NAME = '未命名点';
@@ -239,13 +240,6 @@ function parseGpx(text: string): ImportedFile {
   const warnings: string[] = [];
   let skippedPoints = 0;
 
-  if (
-    elementsByLocalName(document, 'rte').length > 0 ||
-    elementsByLocalName(document, 'rtept').length > 0
-  ) {
-    warnings.push('已忽略 rte/rtept 路线数据');
-  }
-
   const tracks: ImportedTrack[] = elementsByLocalName(document, 'trk').map((trkNode) => {
     const segments = elementsByLocalName(trkNode, 'trkseg').map((segmentNode) => {
       const points: TrackPoint[] = [];
@@ -259,8 +253,28 @@ function parseGpx(text: string): ImportedFile {
     return {
       name: directText(trkNode, 'name') || DEFAULT_TRACK_NAME,
       segments,
+      kind: 'trk',
     };
   });
+
+  for (const routeNode of elementsByLocalName(document, 'rte')) {
+    const points: TrackPoint[] = [];
+    for (const pointNode of elementsByLocalName(routeNode, 'rtept')) {
+      const point = parseGpxTrackPoint(pointNode);
+      if (point) points.push(point);
+      else skippedPoints += 1;
+    }
+    const name = directText(routeNode, 'name') || '未命名路线';
+    if (points.length === 0) {
+      warnings.push(`路线「${name}」没有有效路线点`);
+      continue;
+    }
+    tracks.push({
+      name,
+      segments: [points],
+      kind: 'rte',
+    });
+  }
 
   const waypoints: PoiDraft[] = [];
   for (const waypointNode of elementsByLocalName(document, 'wpt')) {
@@ -343,6 +357,7 @@ function parseKml(text: string): ImportedFile {
       tracks.push({
         name: name || DEFAULT_TRACK_NAME,
         segments: [parsed.points],
+        kind: 'kml',
       });
       continue;
     }
@@ -447,6 +462,25 @@ export function serializeGpx(input: GpxExportInput): string {
       lines.push('    </trkseg>');
     }
     lines.push('  </trk>');
+  }
+
+  if (input.includeRoutes) {
+    for (const track of input.tracks) {
+      track.segments.forEach((segment, index) => {
+        const routeName =
+          track.segments.length > 1 ? `${track.name} ${index + 1}` : track.name;
+        lines.push('  <rte>');
+        lines.push(`    <name>${escapeXml(routeName)}</name>`);
+        for (const point of segment) {
+          if (!isValidCoordinate(point.lat, point.lng)) continue;
+          const body = pointBody(point.ele, point.time, input.includeElevation, input.includeTime);
+          lines.push(
+            `    <rtept lat="${formatCoordinate(point.lat)}" lon="${formatCoordinate(point.lng)}">${body}</rtept>`,
+          );
+        }
+        lines.push('  </rte>');
+      });
+    }
   }
 
   lines.push('</gpx>');

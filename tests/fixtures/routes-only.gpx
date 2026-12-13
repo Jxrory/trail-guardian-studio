@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="unit-test" xmlns="http://www.topografix.com/GPX/1/1">
+  <rte>
+    <name>路线甲</name>
+    <rtept lat="30.1000000" lon="120.1000000"><ele>100</ele></rtept>
+    <rtept lat="30.1100000" lon="120.1100000"><ele>120</ele></rtept>
+  </rte>
+  <rte>
+    <name>路线乙</name>
+    <rtept lat="30.2000000" lon="120.2000000"><ele>200</ele></rtept>
+    <rtept lat="30.2100000" lon="120.2100000"><ele>220</ele></rtept>
+  </rte>
+</gpx>

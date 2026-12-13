@@ -3,7 +3,7 @@
 **Roadmap:** V2-E
 **Priority:** P0
 **Blocked by:** 01, 02, 07.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -37,4 +37,6 @@
 - fixtures：新增 `routes-only.gpx`、`trk-and-rte.gpx`。
 
 ## Comments
+
+- 2026-12-13：完成 `rte/rtept` 导入为路径（可与 trk 同时存在、纯路线文件可用），按 `trk` 拆分层级时所有 rte 合并为一个“路线”图层，不参与逐 trk 拆分；导出增加“同时写入 rte”选项，在 trk 之外为每条路径写 `<rte>`。新增 3 个 domain 单测、2 个 Playwright 用例、2 个 fixtures；Chromium 44 例、Firefox 2 例、构建全通过。
 
