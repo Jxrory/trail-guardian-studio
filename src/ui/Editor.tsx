@@ -84,6 +84,7 @@ import {
 import { interpolatePoint, trackDistanceMeters } from '../domain/geo';
 import { parseTrackFile } from '../io/gpx';
 import { backupFileName, serializeDocumentBackup } from '../io/documentBackup';
+import { deleteTrashItem, trashLayer } from '../persistence/trash';
 import { downloadBlob } from '../io/download';
 import { sampleElevation } from '../map/terrainSampler';
 import { EditorMap, type ConnectRequest, type EditorTool } from '../map/EditorMap';
@@ -161,6 +162,9 @@ export function Editor({
   const [subdivideOpen, setSubdivideOpen] = useState(false);
   const [subdivideSpacing, setSubdivideSpacing] = useState(50);
   const [pathCheck, setPathCheck] = useState<PathCheckResult | null>(null);
+  const trashSpecsRef = useRef<Record<string, { layer: TrackLayer; index: number; groupId: string | null }>>({});
+  const trashIdsRef = useRef<Record<string, string>>({});
+  const trashPendingRef = useRef<Record<string, boolean>>({});
   const [map, setMap] = useState<L.Map | null>(null);
   const [status, setStatus] = useState<DependencyStatus>({ satellite: 'loading', labels: 'loading', contours: 'loading' });
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -198,6 +202,28 @@ export function Editor({
   useEffect(() => {
     setPathCheck(null);
   }, [active?.id, active?.track]);
+
+  useEffect(() => {
+    if (!doc) return;
+    void (async () => {
+      for (const [layerId, spec] of Object.entries(trashSpecsRef.current)) {
+        const exists = doc.layers.some((layer) => layer.id === layerId);
+        const trashId = trashIdsRef.current[layerId];
+        if (exists && trashId) {
+          await deleteTrashItem(trashId);
+          delete trashIdsRef.current[layerId];
+        } else if (!exists && !trashId && !trashPendingRef.current[layerId]) {
+          trashPendingRef.current[layerId] = true;
+          try {
+            const item = await trashLayer(doc.id, spec.layer, spec.index, spec.groupId);
+            trashIdsRef.current[layerId] = item.id;
+          } finally {
+            trashPendingRef.current[layerId] = false;
+          }
+        }
+      }
+    })();
+  }, [doc]);
 
   useEffect(() => {
     const check = () => setNarrow(window.innerWidth < 1024);
@@ -389,6 +415,15 @@ export function Editor({
     );
   };
 
+
+  const prepareLayerTrash = (layerIds: string[]) => {
+    for (const layerId of layerIds) {
+      const index = doc.layers.findIndex((layer) => layer.id === layerId);
+      const layer = doc.layers[index];
+      if (!layer) continue;
+      trashSpecsRef.current[layerId] = { layer, index, groupId: layer.groupId ?? null };
+    }
+  };
 
   const deleteSelected = () => {
     if (!selection) return;
@@ -798,7 +833,8 @@ export function Editor({
             onDuplicate={(layerId) => commit((current) => duplicateLayer(current, layerId))}
             onDelete={(layerId) => {
               const layer = doc.layers.find((item) => item.id === layerId);
-              if (layer && window.confirm(`删除图层「${layer.name}」？轨迹与标注点会一并删除。`)) {
+              if (layer && window.confirm(`将图层「${layer.name}」移入回收站？轨迹与标注点会一并移入。`)) {
+                prepareLayerTrash([layerId]);
                 commit((current) => removeLayer(current, layerId));
               }
             }}
@@ -824,9 +860,15 @@ export function Editor({
             onGroupOpacity={(groupId, opacity) =>
               commit((current) => setGroupOpacity(current, groupId, opacity))
             }
-            onGroupDelete={(groupId, deleteLayers) =>
-              commit((current) => removeGroup(current, groupId, deleteLayers))
-            }
+            onGroupDelete={(groupId, deleteLayers) => {
+              if (deleteLayers) {
+                const layerIds = doc.layers
+                  .filter((layer) => layer.groupId === groupId)
+                  .map((layer) => layer.id);
+                prepareLayerTrash(layerIds);
+              }
+              commit((current) => removeGroup(current, groupId, deleteLayers));
+            }}
             onMoveLayerToGroup={(layerId, groupId) =>
               commit((current) => moveLayerToGroup(current, layerId, groupId))
             }
@@ -842,7 +884,8 @@ export function Editor({
             }
             onBatchDelete={(layerIds) => {
               if (layerIds.length === 0) return;
-              if (!window.confirm(`删除选中的 ${layerIds.length} 个图层？轨迹与标注点会一并删除。`)) return;
+              if (!window.confirm(`将选中的 ${layerIds.length} 个图层移入回收站？`)) return;
+              prepareLayerTrash(layerIds);
               commit((current) =>
                 layerIds.reduce((next, layerId) => removeLayer(next, layerId), current),
               );

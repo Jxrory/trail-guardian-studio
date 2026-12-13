@@ -4,12 +4,23 @@ import { createDocument, duplicateDocument, normalizeDocument } from '../domain/
 import { backupFileName, parseDocumentBackup, serializeDocumentBackup } from '../io/documentBackup';
 import { downloadBlob } from '../io/download';
 import { newId } from '../lib/id';
-import { deleteDocument, getLastDocumentId, listDocuments, loadDocument, saveDocument, setLastDocumentId } from '../persistence/documents';
+import { getLastDocumentId, listDocuments, loadDocument, saveDocument, setLastDocumentId } from '../persistence/documents';
 import { shouldCreateAutoVersion, type DocumentVersion } from '../persistence/versionPolicy';
-import { createVersion, deleteVersionsForDocument, latestAutoVersionAt } from '../persistence/versions';
+import { createVersion, latestAutoVersionAt } from '../persistence/versions';
+import {
+  emptyTrash,
+  listTrash,
+  permanentlyDeleteTrash,
+  purgeExpiredTrash,
+  restoreDocument,
+  restoreLayer,
+  trashDocument,
+  type TrashItem,
+} from '../persistence/trash';
 import { useEditorStore } from '../store/editorStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { DocumentList } from './DocumentList';
+import { TrashView } from './TrashView';
 import { Editor } from './Editor';
 
 export function App() {
@@ -18,7 +29,8 @@ export function App() {
   const openDocument = useEditorStore((state) => state.openDocument);
   const closeDocument = useEditorStore((state) => state.closeDocument);
   const [documents, setDocuments] = useState<PlanDocument[]>([]);
-  const [view, setView] = useState<'list' | 'editor'>('list');
+  const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
+  const [view, setView] = useState<'list' | 'editor' | 'trash'>('list');
   const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed' | 'idle'>('idle');
   const [backupMessage, setBackupMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -77,9 +89,15 @@ export function App() {
     return docs;
   };
 
+  const refreshTrash = async () => {
+    setTrashItems(await listTrash());
+  };
+
   useEffect(() => {
     void hydrate();
     void (async () => {
+      await purgeExpiredTrash();
+      await refreshTrash();
       const docs = await refresh();
       const lastId = await getLastDocumentId();
       if (lastId) {
@@ -233,6 +251,48 @@ export function App() {
     await refresh();
   };
 
+  if (view === 'trash') {
+    return (
+      <TrashView
+        items={trashItems}
+        documents={documents}
+        onBack={() => {
+          setView('list');
+          void refresh();
+        }}
+        onRestore={(item) => {
+          void (async () => {
+            try {
+              if (item.kind === 'document') {
+                const restored = await restoreDocument(item);
+                await setLastDocumentId(restored.id);
+              } else {
+                await restoreLayer(item);
+              }
+              await refreshTrash();
+              await refresh();
+            } catch (error) {
+              window.alert(error instanceof Error ? error.message : '恢复失败');
+            }
+          })();
+        }}
+        onDelete={(item) => {
+          void (async () => {
+            await permanentlyDeleteTrash(item);
+            await refreshTrash();
+            await refresh();
+          })();
+        }}
+        onEmpty={() => {
+          void (async () => {
+            await emptyTrash();
+            await refreshTrash();
+          })();
+        }}
+      />
+    );
+  }
+
   return view === 'editor' && doc ? (
     <Editor
       saveState={saveState}
@@ -250,6 +310,10 @@ export function App() {
       onImportNew={(files) => void createAndImport(files)}
       onImportBackup={(files) => void importBackups(files)}
       onExportBackup={exportBackup}
+      onOpenTrash={() => {
+        setView('trash');
+        void refreshTrash();
+      }}
       onOpen={(target) => void open(target)}
       onRename={(target, name) => {
         const updated = { ...target, name, updatedAt: Date.now() };
@@ -260,9 +324,11 @@ export function App() {
       }}
       onDelete={(target) => {
         void (async () => {
-          await deleteVersionsForDocument(target.id);
-          await deleteDocument(target.id);
+          await trashDocument(target);
+          const lastId = await getLastDocumentId();
+          if (lastId === target.id) await setLastDocumentId(null);
           await refresh();
+          await refreshTrash();
         })();
       }}
     />

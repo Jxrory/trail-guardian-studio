@@ -9,6 +9,7 @@ interface DocumentListProps {
   onImportNew: (files: File[]) => void;
   onImportBackup: (files: File[]) => void;
   onExportBackup: (doc: PlanDocument) => void;
+  onOpenTrash: () => void;
   onOpen: (doc: PlanDocument) => void;
   onRename: (doc: PlanDocument, name: string) => void;
   onDuplicate: (doc: PlanDocument) => void;
@@ -22,6 +23,7 @@ export function DocumentList({
   onImportNew,
   onImportBackup,
   onExportBackup,
+  onOpenTrash,
   onOpen,
   onRename,
   onDuplicate,
@@ -38,6 +40,14 @@ export function DocumentList({
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="open-trash"
+            onClick={onOpenTrash}
+            className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+          >
+            回收站
+          </button>
           <label className="cursor-pointer rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800">
             导入 GPX 新建文档
             <input
@@ -155,7 +165,7 @@ export function DocumentList({
                       <SmallAction
                         danger
                         onClick={() => {
-                          if (window.confirm(`删除文档「${doc.name}」？该操作不可撤销。`)) onDelete(doc);
+                          if (window.confirm(`将文档「${doc.name}」移入回收站？可在 30 天内恢复。`)) onDelete(doc);
                         }}
                       >
                         删除

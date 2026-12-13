@@ -3,7 +3,7 @@
 **Roadmap:** V2-F
 **Priority:** P1
 **Blocked by:** 01.
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -42,4 +42,6 @@
 - 刷新/重启后回收站仍在。
 
 ## Comments
+
+- 2026-12-13：IndexedDB 升至 v3 并新增 `trash` 仓库；文档删除改为 30 天回收站，历史版本随文档保留，彻底删除才清理；文档列表新增回收站入口，支持恢复、彻底删除、清空；启动时清理过期项。新增 1 个保留期单测与 1 个 Playwright 用例；Chromium 49 例、Firefox 5 例子集、构建全通过。
 

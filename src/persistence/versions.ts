@@ -84,3 +84,20 @@ export async function deleteVersionsForDocument(documentId: string): Promise<voi
   await tx.done;
   await db.delete('settings', latestAutoKey(documentId));
 }
+
+export async function remapVersions(oldDocumentId: string, newDocumentId: string): Promise<void> {
+  const db = await getDb();
+  const versions = await listVersions(oldDocumentId);
+  const tx = db.transaction('versions', 'readwrite');
+  for (const version of versions) {
+    const next = {
+      ...version,
+      documentId: newDocumentId,
+      document: { ...version.document, id: newDocumentId },
+    };
+    await tx.store.put(next);
+    await tx.store.delete(version.id);
+  }
+  await tx.done;
+  await db.delete('settings', `versionLatestAuto:${oldDocumentId}`);
+}
