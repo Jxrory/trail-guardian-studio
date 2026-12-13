@@ -3,7 +3,7 @@
 **Roadmap:** V2-H
 **Priority:** P1
 **Blocked by:** 02, 04, 09, 10, 11, 12 (all write paths).
-**Status:** todo
+**Status:** done
 
 ## What to build
 
@@ -43,4 +43,6 @@
 - 单测：租约过期判定（注入时钟）。
 
 ## Comments
+
+- 2026-12-13：使用 localStorage 租约 + BroadcastChannel 通知实现单写者；后开标签页只读（store 层拦截 commit/undo/redo，保存与编辑 UI 禁用，查看/剖面/导出可用）；接管时写者先 flush 保存并释放租约，接管者重新加载最新文档后转为可编辑；关闭/刷新/pagehide/unload 释放，15s 过期兜底；不同文档互不影响。新增 2 个 Playwright 双页面用例；Chromium 54 例、Firefox 2 例、构建通过。
 

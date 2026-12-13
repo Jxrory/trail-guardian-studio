@@ -3,6 +3,7 @@ import type { PlanDocument } from '../domain/types';
 import { createDocument, duplicateDocument, normalizeDocument } from '../domain/document';
 import { backupFileName, parseDocumentBackupFile, serializeDocumentBackup } from '../io/documentBackup';
 import { downloadBlob } from '../io/download';
+import { DocumentLease } from '../lib/docLease';
 import { newId } from '../lib/id';
 import { getLastDocumentId, listDocuments, loadDocument, saveDocument, setLastDocumentId } from '../persistence/documents';
 import { shouldCreateAutoVersion, type DocumentVersion } from '../persistence/versionPolicy';
@@ -41,6 +42,8 @@ export function App() {
   const doc = useEditorStore((state) => state.doc);
   const openDocument = useEditorStore((state) => state.openDocument);
   const closeDocument = useEditorStore((state) => state.closeDocument);
+  const setReadOnly = useEditorStore((state) => state.setReadOnly);
+  const readOnly = useEditorStore((state) => state.readOnly);
   const [documents, setDocuments] = useState<PlanDocument[]>([]);
   const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
   const [view, setView] = useState<'list' | 'editor' | 'trash'>('list');
@@ -56,6 +59,9 @@ export function App() {
   const [fullBackupPreview, setFullBackupPreview] = useState<ParsedFullBackup | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tabIdRef = useRef<string>(sessionStorage.getItem('trail-guardian-tab-id') ?? crypto.randomUUID());
+  sessionStorage.setItem('trail-guardian-tab-id', tabIdRef.current);
+  const leaseRef = useRef<DocumentLease | null>(null);
   const baselineRef = useRef<PlanDocument | null>(null);
   const latestAutoAtRef = useRef<number | null>(null);
   const saveSeqRef = useRef(0);
@@ -249,6 +255,7 @@ export function App() {
         const last = docs.find((item) => item.id === lastId) ?? (await loadDocument(lastId));
         if (last) {
           openDocument(last);
+          startLease(last);
           baselineRef.current = last;
           latestAutoAtRef.current = await latestAutoVersionAt(last.id);
           setView('editor');
@@ -287,8 +294,48 @@ export function App() {
     }
   };
 
+  const releaseLease = () => {
+    leaseRef.current?.release();
+    leaseRef.current = null;
+    setReadOnly(false);
+  };
+
+  const startLease = (document: PlanDocument) => {
+    leaseRef.current?.release();
+    const lease = new DocumentLease(document.id, tabIdRef.current, {
+      onTakeover: async () => {
+        const current = useEditorStore.getState().doc;
+        if (current) await persist(current);
+        setReadOnly(true);
+      },
+    });
+    leaseRef.current = lease;
+    const mode = lease.start();
+    setReadOnly(mode === 'reader');
+  };
+
+  const takeoverEditing = async () => {
+    const lease = leaseRef.current;
+    if (!lease) return;
+    const ok = await lease.requestTakeover();
+    if (!ok) {
+      window.alert('接管失败：请确认另一个标签页仍打开且浏览器支持跨标签页通信');
+      return;
+    }
+    const current = useEditorStore.getState().doc;
+    if (current) {
+      const loaded = await loadDocument(current.id);
+      if (loaded) {
+        openDocument(loaded);
+        baselineRef.current = loaded;
+        latestAutoAtRef.current = await latestAutoVersionAt(loaded.id);
+      }
+    }
+    setReadOnly(false);
+  };
+
   useEffect(() => {
-    if (!doc) return;
+    if (!doc || readOnly) return;
     if (!viewRef.current) return;
     setSaveState('saving');
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -300,14 +347,21 @@ export function App() {
 
   useEffect(() => {
     const flush = () => {
-      if (!doc) return;
-      baselineRef.current = doc;
-      void saveDocument(doc);
+      const current = useEditorStore.getState().doc;
+      if (!current || useEditorStore.getState().readOnly) return;
+      baselineRef.current = current;
+      void saveDocument(current);
     };
-    window.addEventListener('pagehide', flush);
+    const handlePageHide = () => {
+      flush();
+      releaseLease();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('unload', handlePageHide);
     window.addEventListener('visibilitychange', flush);
     return () => {
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('unload', handlePageHide);
       window.removeEventListener('visibilitychange', flush);
     };
   }, [doc]);
@@ -340,6 +394,7 @@ export function App() {
     await setLastDocumentId(fresh.id);
     openDocument(fresh);
     setView('editor');
+    startLease(fresh);
     baselineRef.current = fresh;
     latestAutoAtRef.current = null;
     setPendingFiles(files);
@@ -350,6 +405,7 @@ export function App() {
     openDocument(loaded);
     setView('editor');
     setSaveState('saved');
+    startLease(loaded);
     baselineRef.current = loaded;
     latestAutoAtRef.current = await latestAutoVersionAt(loaded.id);
     await setLastDocumentId(loaded.id);
@@ -362,13 +418,15 @@ export function App() {
     openDocument(fresh);
     setView('editor');
     setSaveState('saved');
+    startLease(fresh);
     baselineRef.current = fresh;
     latestAutoAtRef.current = null;
     await refresh();
   };
 
   const backToList = async () => {
-    if (doc) await persist(doc);
+    if (doc && !useEditorStore.getState().readOnly) await persist(doc);
+    releaseLease();
     baselineRef.current = null;
     latestAutoAtRef.current = null;
     closeDocument();
@@ -378,12 +436,12 @@ export function App() {
   };
 
   const saveNow = async () => {
-    if (doc) await persist(doc);
+    if (doc && !useEditorStore.getState().readOnly) await persist(doc);
   };
 
   const restoreVersion = async (version: DocumentVersion) => {
     const current = useEditorStore.getState().doc;
-    if (!current) return;
+    if (!current || useEditorStore.getState().readOnly) return;
     // Invalidate any debounced/in-flight save of the pre-restore state.
     saveSeqRef.current += 1;
     await createVersion(current, 'safety', '恢复前自动备份', { ignoreManualLimit: true });
@@ -447,6 +505,8 @@ export function App() {
       onSaveNow={() => void saveNow()}
       onRestoreVersion={restoreVersion}
       onBackup={() => setBackupTarget(doc)}
+      readOnly={readOnly}
+      onTakeover={() => void takeoverEditing()}
     />
   ) : (
     <>

@@ -3,6 +3,7 @@ import type { EditorTool } from '../map/EditorMap';
 
 interface ToolbarProps {
   tool: EditorTool;
+  readOnly: boolean;
   drawTarget: DrawTarget;
   demSampling: boolean;
   hasSelection: boolean;
@@ -26,6 +27,7 @@ const TOOLS: Array<{ id: EditorTool; label: string; key: string; icon: string }>
 
 export function Toolbar({
   tool,
+  readOnly,
   drawTarget,
   demSampling,
   hasSelection,
@@ -46,8 +48,9 @@ export function Toolbar({
           data-testid={`tool-${item.id}`}
           aria-pressed={tool === item.id}
           title={`${item.label} (${item.key})`}
+          disabled={readOnly && item.id !== 'select'}
           onClick={() => onTool(item.id)}
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition ${
+          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition disabled:cursor-not-allowed disabled:opacity-40 ${
             tool === item.id
               ? 'bg-emerald-500 font-semibold text-slate-950'
               : 'text-slate-300 hover:bg-slate-800'
@@ -102,7 +105,7 @@ export function Toolbar({
       <button
         type="button"
         data-testid="paste-clipboard"
-        disabled={!canPaste}
+        disabled={readOnly || !canPaste}
         onClick={onPaste}
         className="rounded-lg px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
       >
@@ -111,7 +114,7 @@ export function Toolbar({
       <button
         type="button"
         data-testid="delete-selection"
-        disabled={!hasSelection}
+        disabled={readOnly || !hasSelection}
         onClick={onDelete}
         className="rounded-lg px-2 py-1.5 text-xs text-rose-300 hover:bg-rose-500/15 disabled:cursor-not-allowed disabled:opacity-40"
       >

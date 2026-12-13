@@ -111,6 +111,8 @@ interface EditorProps {
   onSaveNow: () => void;
   onRestoreVersion: (version: DocumentVersion) => Promise<void>;
   onBackup: () => void;
+  readOnly: boolean;
+  onTakeover: () => void;
 }
 
 type PoiDialogState =
@@ -126,6 +128,8 @@ export function Editor({
   onSaveNow,
   onRestoreVersion,
   onBackup,
+  readOnly,
+  onTakeover,
 }: EditorProps) {
   const doc = useEditorStore((state) => state.doc);
   const selection = useEditorStore((state) => state.selection);
@@ -651,6 +655,10 @@ export function Editor({
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (useEditorStore.getState().readOnly) {
+        if (event.key === 'Escape') actionsRef.current.clearSelection();
+        return;
+      }
       const mod = event.ctrlKey || event.metaKey;
       if (mod && event.key.toLowerCase() === 's') {
         event.preventDefault();
@@ -715,6 +723,7 @@ export function Editor({
         <span className="h-5 w-px bg-slate-700" />
         <input
           value={nameDraft}
+          disabled={readOnly}
           onChange={(event) => setNameDraft(event.target.value)}
           onBlur={() => {
             const trimmed = nameDraft.trim();
@@ -736,7 +745,7 @@ export function Editor({
         <button
           type="button"
           title="撤销 (Ctrl/Cmd+Z)"
-          disabled={undoStack.length === 0}
+          disabled={readOnly || undoStack.length === 0}
           onClick={undo}
           className="rounded px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-30"
         >
@@ -745,7 +754,7 @@ export function Editor({
         <button
           type="button"
           title="重做 (Ctrl/Cmd+Shift+Z)"
-          disabled={redoStack.length === 0}
+          disabled={readOnly || redoStack.length === 0}
           onClick={redo}
           className="rounded px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-30"
         >
@@ -773,7 +782,8 @@ export function Editor({
         <button
           type="button"
           onClick={onSaveNow}
-          className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+          disabled={readOnly}
+          className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800 disabled:opacity-40"
         >
           保存
         </button>
@@ -795,6 +805,22 @@ export function Editor({
       {saveState === 'failed' ? (
         <div className="border-b border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs text-rose-200">
           保存失败：浏览器存储可能已满或被禁用。请先导出一个备份，再刷新页面重试。
+        </div>
+      ) : null}
+      {readOnly ? (
+        <div
+          className="flex flex-wrap items-center gap-3 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs text-amber-200"
+          data-testid="readonly-banner"
+        >
+          <span>该文档已在另一个标签页打开，当前为只读；可以查看、剖面与导出。</span>
+          <button
+            type="button"
+            data-testid="takeover-editing"
+            onClick={onTakeover}
+            className="rounded bg-amber-500 px-2 py-1 text-[11px] font-semibold text-slate-950 hover:bg-amber-400"
+          >
+            接管编辑
+          </button>
         </div>
       ) : null}
 
@@ -979,6 +1005,7 @@ export function Editor({
           <div className="pointer-events-none absolute left-3 top-3 z-[500] max-w-[calc(100%-1.5rem)]">
             <div className="pointer-events-auto">
               <Toolbar
+                readOnly={readOnly}
                 tool={tool}
                 drawTarget={drawTarget}
                 demSampling={demSampling}
